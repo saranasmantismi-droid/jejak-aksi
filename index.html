@@ -56,8 +56,27 @@
       #print-map-container:not(.hidden) {
         display: block !important;
       }
-      #main-app-header, #waka-urgent-banner, #global-announcement-banner, #view-map, #view-mobile, #view-gallery, #view-recap, #view-assets {
+      #print-petugas-container:not(.hidden) {
+        display: block !important;
+        width: 100% !important;
+        font-family: 'Times New Roman', Georgia, serif;
+        color: #0f172a;
+      }
+      #print-report-container.hidden,
+      #print-map-container.hidden,
+      #print-petugas-container.hidden {
         display: none !important;
+      }
+      #main-app-header, #waka-urgent-banner, #global-announcement-banner, #view-map, #view-mobile, #view-gallery, #view-recap, #view-assets, #view-toilet {
+        display: none !important;
+      }
+      .print-page-break {
+        page-break-before: always;
+        break-before: page;
+      }
+      .print-avoid-break {
+        page-break-inside: avoid;
+        break-inside: avoid;
       }
     }
     .done-stamp-badge {
@@ -69,6 +88,7 @@
       letter-spacing: 0.14em;
     }
   </style>
+  <style id="dynamic-print-page-style"></style>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -166,6 +186,9 @@
         <button id="tab-btn-recap" onclick="switchMainTab('recap')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">📊 Rekapan & Laporan</button>
         <button id="tab-btn-assets" onclick="switchMainTab('assets')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
           📦 Gudang & Aset <span id="nav-low-stock-badge" class="hidden ml-1 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">0</span>
+        </button>
+        <button id="tab-btn-toilet" onclick="switchMainTab('toilet')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+          🚻 Toilet & Kerusakan <span id="nav-open-issues-badge" class="hidden ml-1 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">0</span>
         </button>
       </nav>
 
@@ -804,8 +827,13 @@
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="text-sm font-extrabold text-slate-900">⚠️ Daftar Laporan Kendala & Kerusakan Fasilitas</h3>
-          <p class="text-[11px] text-slate-500">Mencatat tanggal pelaporan, proses perbaikan, hingga tanggal selesai ditangani</p>
+          <h3 class="text-sm font-extrabold text-slate-900">⚠️ Daftar Laporan Kendala & Buku Kerusakan Sarpras</h3>
+          <p class="text-[11px] text-slate-500">Mencatat tanggal pelaporan, kategori lokasi (Toilet/Kelas), proses perbaikan, hingga tanggal selesai ditangani</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs no-print">
+          <button type="button" onclick="openIssueReportModal('')" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">➕ Catat Kerusakan</button>
+          <button type="button" onclick="openToiletModuleSubTab('kerusakan')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold border border-slate-200">📖 Buka Buku Kerusakan</button>
+          <button type="button" onclick="printDamageLogBook()" class="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold">🖨️ Cetak Buku Kerusakan</button>
         </div>
       </div>
       <div class="overflow-x-auto">
@@ -824,6 +852,282 @@
         </table>
       </div>
     </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- TAB 7: JADWAL PIKET, KONTROL TOILET & BUKU LAPORAN KERUSAKAN SARPRAS  -->
+  <!-- ===================================================================== -->
+  <main id="view-toilet" class="hidden flex-1 max-w-[1600px] w-full mx-auto p-4 space-y-4">
+    <!-- Header Modul -->
+    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs no-print">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 class="text-base font-extrabold text-slate-900">🚻 Kontrol Kebersihan Toilet & Buku Laporan Kerusakan Sarpras</h2>
+          <span class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[10px] font-extrabold">Administrasi & Arsip Cetak</span>
+        </div>
+        <p class="text-[11px] text-slate-500 mt-0.5">Jadwal piket rutin Toilet Putra/Putri, lembar ceklis harian terisi otomatis, dan buku register laporan kerusakan beserta tanggal perbaikannya.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="btn-toilet-quick-check" onclick="openAdminToiletCheckModal()" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold shadow-xs">
+          ✅ Input Ceklis Toilet
+        </button>
+        <button type="button" onclick="openIssueReportModal('')" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold shadow-xs">
+          ⚠️ Catat Kerusakan Sarpras
+        </button>
+        <button type="button" onclick="openPdfOptionsModal()" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold shadow-xs">
+          🖨️ Pusat Cetak Dokumen
+        </button>
+      </div>
+    </div>
+
+    <!-- Sub-Tab Navigasi -->
+    <div class="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-2xs text-xs no-print">
+      <button type="button" id="toilet-subbtn-jadwal" onclick="switchToiletSubTab('jadwal')" class="px-4 py-2 rounded-xl font-extrabold bg-teal-600 text-white shadow-2xs transition">
+        📅 1. Jadwal Piket Toilet
+      </button>
+      <button type="button" id="toilet-subbtn-kontrol" onclick="switchToiletSubTab('kontrol')" class="px-4 py-2 rounded-xl font-bold text-slate-600 hover:bg-slate-100 transition">
+        ✅ 2. Lembar Kontrol Kebersihan Toilet
+      </button>
+      <button type="button" id="toilet-subbtn-kerusakan" onclick="switchToiletSubTab('kerusakan')" class="px-4 py-2 rounded-xl font-bold text-slate-600 hover:bg-slate-100 transition">
+        📖 3. Buku Laporan Kerusakan Sarpras <span id="subtab-open-issues-pill" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">0</span>
+      </button>
+    </div>
+
+    <!-- SUB-TAB 1: JADWAL PIKET KEBERSIHAN TOILET -->
+    <section id="toilet-subview-jadwal" class="space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">📅 Jadwal Piket Pembersihan Rutin Toilet Putra / Putri</h3>
+            <p class="text-[11px] text-slate-500">Pembagian petugas kebersihan rutin hari Senin s.d. Sabtu (Sesi Pagi & Siang) per unit toilet sekolah.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="toilet-sched-gender-filter" onchange="renderToiletScheduleSubTab()" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-bold text-slate-800">
+              <option value="ALL">Semua Kategori Toilet</option>
+              <option value="PUTRA">🚹 Toilet Putra</option>
+              <option value="PUTRI">🚺 Toilet Putri</option>
+              <option value="GURU">👔 Toilet Guru / Pimpinan</option>
+              <option value="UMUM">🚻 Toilet Umum</option>
+            </select>
+            <button type="button" id="btn-toggle-toilet-unit-mgr" onclick="toggleToiletUnitManager()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold border border-slate-200">
+              ⚙️ Kelola Unit Putra/Putri
+            </button>
+            <button type="button" id="btn-autofill-toilet-sched" onclick="autoFillToiletSchedulesFromZones()" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold border border-amber-200">
+              🔄 Sinkron Plotting Denah
+            </button>
+            <button type="button" onclick="printToiletScheduleDoc()" class="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold">
+              🖨️ Cetak Jadwal Piket
+            </button>
+          </div>
+        </div>
+
+        <!-- Panel Kelola Unit Toilet (Collapsible) -->
+        <div id="toilet-unit-manager-panel" class="hidden p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-slate-900">⚙️ Pengaturan Daftar Unit Toilet & Klasifikasi Putra / Putri</div>
+              <div class="text-[11px] text-slate-500">Atur label unit, kategori Putra/Putri/Guru, lokasi/gedung, serta petugas default. Anda juga dapat memisahkan satu zona WC menjadi unit Putra & Putri tersendiri.</div>
+            </div>
+            <button type="button" onclick="addCustomToiletUnit()" class="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold">
+              ➕ Tambah Unit Toilet
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-200/70 text-slate-700">
+                  <th class="py-2 px-2.5 font-extrabold">Nama Unit Toilet</th>
+                  <th class="py-2 px-2.5 font-extrabold">Kategori</th>
+                  <th class="py-2 px-2.5 font-extrabold">Lokasi / Gedung</th>
+                  <th class="py-2 px-2.5 font-extrabold">Tautan Zona Denah</th>
+                  <th class="py-2 px-2.5 font-extrabold">Petugas Utama</th>
+                  <th class="py-2 px-2.5 font-extrabold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="toilet-units-config-tbody" class="divide-y divide-slate-200 bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tabel Matriks Jadwal Piket -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <th class="py-2.5 px-3 font-extrabold min-w-[180px]">Unit Toilet & Kategori</th>
+                <th class="py-2.5 px-2 font-extrabold text-center">Senin</th>
+                <th class="py-2.5 px-2 font-extrabold text-center">Selasa</th>
+                <th class="py-2.5 px-2 font-extrabold text-center">Rabu</th>
+                <th class="py-2.5 px-2 font-extrabold text-center">Kamis</th>
+                <th class="py-2.5 px-2 font-extrabold text-center">Jumat</th>
+                <th class="py-2.5 px-2 font-extrabold text-center">Sabtu</th>
+                <th class="py-2.5 px-2.5 font-extrabold text-center no-print">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="toilet-schedule-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUB-TAB 2: LEMBAR KONTROL KEBERSIHAN TOILET HARIAN -->
+    <section id="toilet-subview-kontrol" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">✅ Lembar Kontrol Kebersihan Toilet Harian (Terisi Otomatis)</h3>
+            <p class="text-[11px] text-slate-500">Rekap ceklis harian 7 indikator kebersihan dari laporan HP petugas maupun input verifikasi admin.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="toilet-ctrl-unit-filter" onchange="renderToiletControlSubTab()" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-bold text-slate-800 max-w-[240px]"></select>
+            <select id="toilet-ctrl-month-filter" onchange="renderToiletControlSubTab()" class="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white font-bold text-slate-800">
+              <option value="01">Januari</option><option value="02">Februari</option><option value="03">Maret</option>
+              <option value="04">April</option><option value="05">Mei</option><option value="06">Juni</option>
+              <option value="07">Juli</option><option value="08">Agustus</option><option value="09">September</option>
+              <option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option>
+            </select>
+            <input type="number" id="toilet-ctrl-year-filter" onchange="renderToiletControlSubTab()" value="2026" class="w-20 px-2.5 py-1.5 rounded-xl border border-slate-300 text-center font-bold text-slate-800" />
+            <select id="toilet-ctrl-shift-filter" onchange="renderToiletControlSubTab()" class="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white font-bold text-slate-800">
+              <option value="ALL">Semua Sesi</option>
+              <option value="PAGI">🌅 Pagi</option>
+              <option value="SIANG">☀️ Siang</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-xs">
+          <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <span class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-extrabold">✓ = Bersih / Baik</span>
+            <span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 font-extrabold">~ = Cukup</span>
+            <span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 font-extrabold">✗ = Kotor / Kurang</span>
+            <span class="px-2 py-0.5 rounded-lg bg-red-600 text-white font-extrabold">! = Rusak</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="btn-toilet-ctrl-add" onclick="openAdminToiletCheckModal()" class="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold">
+              ➕ Input Ceklis Harian
+            </button>
+            <button type="button" onclick="printToiletControlSheet(false)" class="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold">
+              🖨️ Cetak Lembar Kontrol (Terisi)
+            </button>
+            <button type="button" onclick="printToiletControlSheet(true)" class="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-extrabold">
+              📄 Cetak Blanko Kosong
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Ringkas Bulan Ini -->
+        <div id="toilet-ctrl-kpi-strip" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+
+        <!-- Tabel Matriks Harian 1-31 -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <th class="py-2 px-2 font-extrabold text-center w-10">Tgl</th>
+                <th class="py-2 px-2 font-extrabold text-center w-16">Sesi</th>
+                <th class="py-2 px-1.5 font-extrabold text-center" title="Lantai & Dinding">Lantai</th>
+                <th class="py-2 px-1.5 font-extrabold text-center" title="Kloset / Urinoir">Kloset</th>
+                <th class="py-2 px-1.5 font-extrabold text-center" title="Ketersediaan Air">Air</th>
+                <th class="py-2 px-1.5 font-extrabold text-center" title="Sabun / Tisu / Handwash">Sabun</th>
+                <th class="py-2 px-1.5 font-extrabold text-center" title="Tempat Sampah">Sampah</th>
+                <th class="py-2 px-1.5 font-extrabold text-center" title="Bau & Ventilasi">Bau</th>
+                <th class="py-2 px-1.5 font-extrabold text-center" title="Lampu, Keran & Pintu">Lampu/Keran</th>
+                <th class="py-2 px-2.5 font-extrabold">Petugas & Jam</th>
+                <th class="py-2 px-2.5 font-extrabold">Catatan & Bukti</th>
+                <th class="py-2 px-2 font-extrabold text-center no-print">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="toilet-control-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUB-TAB 3: BUKU LAPORAN KERUSAKAN SARPRAS -->
+    <section id="toilet-subview-kerusakan" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">📖 Buku Laporan Kerusakan Sarana & Prasarana (Toilet / Kelas / Lainnya)</h3>
+            <p class="text-[11px] text-slate-500">Log kronologis pelaporan kerusakan sarpras sekolah, tingkat urgensi, status penanganan, teknisi, hingga tanggal selesai diperbaiki.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openIssueReportModal('')" class="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">
+              ➕ Catat Kerusakan Baru
+            </button>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 font-bold text-slate-700 cursor-pointer">
+              <input type="checkbox" id="damage-print-include-photos" class="rounded accent-emerald-700" />
+              <span>Sertakan Lampiran Foto</span>
+            </label>
+            <button type="button" onclick="printDamageLogBook()" class="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold">
+              🖨️ Cetak Buku Laporan Kerusakan
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter Buku Kerusakan -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 text-xs pt-1 border-t border-slate-100">
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Dari Tanggal Lapor:</label>
+            <input type="date" id="damage-filter-from" onchange="renderDamageBookSubTab()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 font-bold" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Sampai Tanggal:</label>
+            <input type="date" id="damage-filter-to" onchange="renderDamageBookSubTab()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 font-bold" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Jenis Lokasi:</label>
+            <select id="damage-filter-loc" onchange="renderDamageBookSubTab()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white font-bold">
+              <option value="ALL">Semua Lokasi</option>
+              <option value="Toilet Putra">🚹 Toilet Putra</option>
+              <option value="Toilet Putri">🚺 Toilet Putri</option>
+              <option value="Toilet Guru/Umum">🚻 Toilet Guru/Umum</option>
+              <option value="Ruang Kelas">🏫 Ruang Kelas</option>
+              <option value="Sarpras Lainnya">🏛️ Sarpras Lainnya</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Status Penanganan:</label>
+            <select id="damage-filter-status" onchange="renderDamageBookSubTab()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white font-bold">
+              <option value="ALL">Semua Status</option>
+              <option value="Menunggu Tindak Lanjut">🔴 Menunggu Tindak Lanjut</option>
+              <option value="Sedang Diproses">⏳ Sedang Diproses</option>
+              <option value="Selesai Ditangani">✅ Selesai Ditangani</option>
+            </select>
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Cari Lokasi / Barang / Pelapor:</label>
+            <div class="flex gap-1.5">
+              <input type="text" id="damage-filter-search" oninput="renderDamageBookSubTab()" placeholder="Ketik kata kunci..." class="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-300" />
+              <button type="button" onclick="resetDamageBookFilters()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 border border-slate-200" title="Reset Filter">↺</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI Ringkas Kerusakan -->
+        <div id="damage-book-kpi-strip" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+
+        <!-- Tabel Register Kerusakan -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <th class="py-2.5 px-2.5 font-extrabold text-center w-10">No</th>
+                <th class="py-2.5 px-2.5 font-extrabold">Tgl Lapor</th>
+                <th class="py-2.5 px-2.5 font-extrabold">Lokasi & Kategori</th>
+                <th class="py-2.5 px-2.5 font-extrabold">Item & Uraian Kerusakan</th>
+                <th class="py-2.5 px-2.5 font-extrabold">Pelapor & Urgensi</th>
+                <th class="py-2.5 px-2.5 font-extrabold text-center">Foto</th>
+                <th class="py-2.5 px-2.5 font-extrabold">Status & Tgl Perbaikan</th>
+                <th class="py-2.5 px-2.5 font-extrabold">Tindakan & Teknisi</th>
+                <th class="py-2.5 px-2.5 font-extrabold text-center no-print">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="damage-book-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- ===================================================================== -->
@@ -1014,9 +1318,12 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label class="block font-bold text-slate-700 mb-1">Jenis Dokumen:</label>
-            <select id="pdf-doc-type" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+            <select id="pdf-doc-type" onchange="togglePdfDocTypeOptions()" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
               <option value="BERITA_ACARA">📜 Berita Acara + Laporan Lengkap</option>
               <option value="LAPORAN_RINGKAS">📊 Laporan Rekapitulasi Saja</option>
+              <option value="JADWAL_PIKET_TOILET">📅 Jadwal Piket Kebersihan Toilet</option>
+              <option value="KONTROL_TOILET">✅ Lembar Kontrol Kebersihan Toilet</option>
+              <option value="BUKU_KERUSAKAN">📖 Buku Laporan Kerusakan Sarpras</option>
             </select>
           </div>
           <div>
@@ -1073,6 +1380,80 @@
           <input type="text" id="pdf-year-single" value="2026" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold" />
         </div>
 
+        <!-- Filter Tambahan Khusus Dokumen Toilet & Buku Kerusakan -->
+        <div id="pdf-extra-toilet-jadwal" class="hidden p-3 rounded-xl bg-teal-50 border border-teal-200 space-y-2">
+          <div class="font-extrabold text-teal-900">📅 Filter Cetak Jadwal Piket Toilet</div>
+          <select id="pdf-toilet-gender-select" class="w-full px-3 py-2 rounded-xl border border-teal-300 bg-white font-bold">
+            <option value="ALL">Semua Unit Toilet (Putra, Putri, Guru & Umum)</option>
+            <option value="PUTRA">🚹 Khusus Toilet Putra</option>
+            <option value="PUTRI">🚺 Khusus Toilet Putri</option>
+            <option value="GURU">👔 Khusus Toilet Guru / Pimpinan</option>
+            <option value="UMUM">🚻 Khusus Toilet Umum</option>
+          </select>
+        </div>
+
+        <div id="pdf-extra-toilet-kontrol" class="hidden p-3 rounded-xl bg-teal-50 border border-teal-200 space-y-2">
+          <div class="font-extrabold text-teal-900">✅ Filter Cetak Lembar Kontrol Kebersihan Toilet</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Unit Toilet:</label>
+              <select id="pdf-toilet-unit-select" class="w-full px-2.5 py-2 rounded-xl border border-teal-300 bg-white font-bold"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Mode Cetakan:</label>
+              <select id="pdf-toilet-blank-mode" class="w-full px-2.5 py-2 rounded-xl border border-teal-300 bg-white font-bold">
+                <option value="FILLED">✅ Lembar Terisi (Data Aplikasi)</option>
+                <option value="BLANK">📄 Blanko Kosong (Tempel Dinding)</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Bulan:</label>
+              <select id="pdf-toilet-month" class="w-full px-2.5 py-2 rounded-xl border border-teal-300 bg-white font-bold">
+                <option value="01">01 - Januari</option><option value="02">02 - Februari</option><option value="03">03 - Maret</option>
+                <option value="04">04 - April</option><option value="05">05 - Mei</option><option value="06">06 - Juni</option>
+                <option value="07">07 - Juli</option><option value="08">08 - Agustus</option><option value="09">09 - September</option>
+                <option value="10">10 - Oktober</option><option value="11">11 - November</option><option value="12">12 - Desember</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Tahun:</label>
+              <input type="text" id="pdf-toilet-year" value="2026" class="w-full px-2.5 py-2 rounded-xl border border-teal-300 text-center font-bold bg-white" />
+            </div>
+          </div>
+        </div>
+
+        <div id="pdf-extra-buku-kerusakan" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-2">
+          <div class="font-extrabold text-rose-900">📖 Filter Cetak Buku Laporan Kerusakan Sarpras</div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Kategori Lokasi:</label>
+              <select id="pdf-damage-loc" class="w-full px-2.5 py-2 rounded-xl border border-rose-300 bg-white font-bold">
+                <option value="ALL">Semua Lokasi</option>
+                <option value="Toilet Putra">Toilet Putra</option>
+                <option value="Toilet Putri">Toilet Putri</option>
+                <option value="Toilet Guru/Umum">Toilet Guru/Umum</option>
+                <option value="Ruang Kelas">Ruang Kelas</option>
+                <option value="Sarpras Lainnya">Sarpras Lainnya</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Status Perbaikan:</label>
+              <select id="pdf-damage-status" class="w-full px-2.5 py-2 rounded-xl border border-rose-300 bg-white font-bold">
+                <option value="ALL">Semua Status</option>
+                <option value="Menunggu Tindak Lanjut">Menunggu Tindak Lanjut</option>
+                <option value="Sedang Diproses">Sedang Diproses</option>
+                <option value="Selesai Ditangani">Selesai Ditangani</option>
+              </select>
+            </div>
+          </div>
+          <label class="inline-flex items-center gap-2 text-[11px] font-bold text-slate-800 cursor-pointer">
+            <input type="checkbox" id="pdf-damage-photos" class="rounded accent-emerald-700" />
+            <span>Sertakan halaman lampiran foto dokumentasi kerusakan & perbaikan</span>
+          </label>
+        </div>
+
         <div>
           <label class="block font-bold text-slate-700 mb-1">Catatan / Kesimpulan Eksekutif Berita Acara:</label>
           <textarea id="pdf-exec-note" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-300">Pelaksanaan pemeliharaan kebersihan lingkungan, ruang belajar, serta sarana prasarana sekolah berjalan dengan tertib sesuai pembagian zona tugas.</textarea>
@@ -1110,6 +1491,25 @@
             <img id="clean-after-preview" class="hidden mt-1.5 w-full h-24 object-cover rounded-xl border border-slate-200" />
           </div>
         </div>
+        <!-- Ceklis Harian Kebersihan Toilet (Otomatis Muncul untuk Zona WC / Toilet) -->
+        <div id="clean-toilet-checklist-box" class="hidden p-3 rounded-xl bg-teal-50 border border-teal-200 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-extrabold text-teal-900">🚻 Ceklis Kontrol Kebersihan Toilet</div>
+            <select id="clean-toilet-shift" class="px-2 py-1 rounded-lg border border-teal-300 bg-white font-extrabold text-[11px] text-teal-900">
+              <option value="PAGI">🌅 Sesi Pagi</option>
+              <option value="SIANG">☀️ Sesi Siang</option>
+            </select>
+          </div>
+          <div id="clean-toilet-unit-picker-wrap" class="hidden">
+            <label class="block text-[11px] font-bold text-teal-900 mb-1">Pilih Unit Toilet (Putra/Putri):</label>
+            <select id="clean-toilet-unit-select" class="w-full px-2.5 py-1.5 rounded-lg border border-teal-300 bg-white font-bold text-[11px]"></select>
+          </div>
+          <div id="clean-toilet-indicators-grid" class="grid grid-cols-1 gap-1.5"></div>
+          <button type="button" onclick="openIssueFromCleanModal()" class="w-full py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-extrabold text-[11px]">
+            ⚠️ Temukan Fasilitas Toilet Rusak? Laporkan ke Buku Kerusakan
+          </button>
+        </div>
+
         <div>
           <label class="block font-bold text-slate-700 mb-1">Catatan Pembersihan (Opsional):</label>
           <input type="text" id="clean-note-input" placeholder="Contoh: Lantai sudah dipel, kaca & meja bersih" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
@@ -1133,17 +1533,54 @@
       <div class="p-5 space-y-3 text-xs">
         <div id="issue-zone-picker-wrap">
           <label class="block font-bold text-slate-700 mb-1">Pilih Ruang / Area:</label>
-          <select id="issue-zone-select" onchange="document.getElementById('issue-modal-zone-name').textContent=this.options[this.selectedIndex]?.text || '-'" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold"></select>
+          <select id="issue-zone-select" onchange="onIssueZoneSelectionChange()" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold"></select>
         </div>
-        <div>
-          <label class="block font-bold text-slate-700 mb-1">Kategori Kerusakan:</label>
-          <select id="issue-category-select" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
-            <option value="Sanitasi & Air">🚰 Sanitasi, Keran & Saluran Air</option>
-            <option value="Kelistrikan & Lampu">💡 Kelistrikan, Lampu & Stop Kontak</option>
-            <option value="Pintu, Kunci & Jendela">🚪 Pintu, Kunci & Jendela</option>
-            <option value="Meubelair & Fasilitas Kelas">🪑 Meja, Kursi & Papan Tulis</option>
-            <option value="Kebersihan Berat / Taman">🌿 Kebersihan Berat / Pohon / Sampah</option>
-          </select>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Jenis Lokasi:</label>
+            <select id="issue-location-type" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+              <option value="Toilet Putra">🚹 Toilet Putra</option>
+              <option value="Toilet Putri">🚺 Toilet Putri</option>
+              <option value="Toilet Guru/Umum">🚻 Toilet Guru/Umum</option>
+              <option value="Ruang Kelas">🏫 Ruang Kelas</option>
+              <option value="Sarpras Lainnya">🏛️ Sarpras Lainnya</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Tanggal Lapor:</label>
+            <input type="date" id="issue-reported-date" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-bold" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Kategori Kerusakan:</label>
+            <select id="issue-category-select" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+              <option value="Sanitasi & Air">🚰 Sanitasi, Keran & Air</option>
+              <option value="Kelistrikan & Lampu">💡 Kelistrikan & Lampu</option>
+              <option value="Pintu, Kunci & Jendela">🚪 Pintu, Kunci & Jendela</option>
+              <option value="Meubelair & Fasilitas Kelas">🪑 Meja, Kursi & Papan</option>
+              <option value="Kebersihan Berat / Taman">🌿 Kebersihan / Taman</option>
+              <option value="Bangunan & Plafon">🧱 Atap, Dinding & Plafon</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Tingkat Urgensi:</label>
+            <select id="issue-urgency-select" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+              <option value="Ringan">🟢 Ringan</option>
+              <option value="Sedang" selected>🟡 Sedang</option>
+              <option value="Berat">🔴 Berat / Mendesak</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Bagian / Item Rusak:</label>
+            <input type="text" id="issue-item-name" placeholder="Misal: Keran bilik 2, Pintu..." class="w-full px-2.5 py-2 rounded-xl border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Nama Pelapor:</label>
+            <input type="text" id="issue-reporter-input" placeholder="Nama pelapor..." class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-semibold" />
+          </div>
         </div>
         <div>
           <label class="block font-bold text-slate-700 mb-1">Uraian Kendala:</label>
@@ -1579,12 +2016,17 @@
       <div class="p-4 space-y-2.5 text-xs">
         <div id="resolve-issue-summary" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1"></div>
         <select id="resolve-status-select" onchange="toggleResolveDateInput()" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+          <option value="Menunggu Tindak Lanjut">🔴 Menunggu Tindak Lanjut</option>
           <option value="Sedang Diproses">⏳ Sedang Diproses</option>
           <option value="Selesai Ditangani">✅ Selesai Ditangani</option>
         </select>
         <div id="resolve-date-wrap">
-          <label class="block font-bold mb-1">Tanggal Selesai:</label>
+          <label class="block font-bold mb-1">Tanggal Perbaikan / Selesai:</label>
           <input type="date" id="resolve-date-input" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold" />
+        </div>
+        <div>
+          <label class="block font-bold mb-1">Teknisi / Penanggung Jawab Perbaikan:</label>
+          <input type="text" id="resolve-handler-name" placeholder="Misal: Bapak Asep Waludin / Teknisi Luar" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold" />
         </div>
         <div>
           <label class="block font-bold mb-1">Gunakan Barang Gudang (Opsional):</label>
@@ -1593,8 +2035,104 @@
             <input type="number" id="resolve-asset-qty" value="1" min="1" class="w-16 px-2 py-2 rounded-xl border border-slate-300 text-center font-bold" />
           </div>
         </div>
-        <input type="text" id="resolve-handler-note" placeholder="Catatan penanganan..." class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+        <div>
+          <label class="block font-bold mb-1">Uraian Tindakan Perbaikan:</label>
+          <input type="text" id="resolve-handler-note" placeholder="Misal: Ganti keran baru 1/2 inch & cek saluran lancar" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+        </div>
+        <div>
+          <label class="block font-bold mb-1">📷 Foto Bukti Sesudah Perbaikan (Opsional):</label>
+          <input type="file" accept="image/*" capture="environment" onchange="handlePhotoUpload(event, 'ISSUE_RESOLVED')" class="w-full text-[11px]" />
+          <div id="resolve-photo-preview-wrap" class="hidden mt-1.5">
+            <img id="resolve-photo-preview" class="w-full h-24 object-cover rounded-xl border border-slate-200" />
+          </div>
+        </div>
         <button type="button" onclick="confirmResolveIssueWithAsset()" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold">Simpan Tindak Lanjut</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL INPUT / VERIFIKASI CEKLIS HARIAN TOILET (ADMIN) -->
+  <div id="admin-toilet-check-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 my-auto">
+      <div class="px-5 py-3.5 bg-teal-700 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold">✅ Input / Edit Lembar Kontrol Kebersihan Toilet</h3>
+          <p class="text-[11px] text-teal-100">Tersimpan langsung ke log kebersihan (kompatibel sinkronisasi multi-user)</p>
+        </div>
+        <button type="button" onclick="closeAdminToiletCheckModal()" class="w-7 h-7 rounded-lg bg-teal-800 text-white font-bold">✕</button>
+      </div>
+      <div class="p-4 space-y-3 text-xs">
+        <input type="hidden" id="atc-edit-log-id" value="" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Unit Toilet (Putra/Putri):</label>
+            <select id="atc-unit-select" onchange="autoSelectStaffForAdminToiletCheck()" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white font-bold"></select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Tanggal:</label>
+            <input type="date" id="atc-date-input" onchange="autoSelectStaffForAdminToiletCheck()" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-bold" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Sesi / Shift:</label>
+            <select id="atc-shift-select" onchange="autoSelectStaffForAdminToiletCheck()" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+              <option value="PAGI">🌅 Pagi</option>
+              <option value="SIANG">☀️ Siang</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Petugas Pelaksana:</label>
+            <select id="atc-staff-select" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white font-bold"></select>
+          </div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-extrabold text-slate-800">Checklist 7 Indikator Kebersihan:</span>
+            <button type="button" onclick="setAllAdminToiletIndicators('BERSIH')" class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-extrabold text-[10px]">✓ Tandai Semua Bersih</button>
+          </div>
+          <div id="atc-indicators-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Catatan Temuan / Verifikasi (Opsional):</label>
+          <input type="text" id="atc-note-input" placeholder="Contoh: Wangi, air lancar, sabun sudah diisi ulang" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="submitAdminToiletCheck()" class="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold">
+            💾 Simpan Ceklis Kebersihan
+          </button>
+          <button type="button" onclick="openIssueFromAdminToiletModal()" class="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-extrabold">
+            ⚠️ Lapor Rusak
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL ATUR JADWAL PIKET PER UNIT TOILET -->
+  <div id="toilet-schedule-edit-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 my-auto">
+      <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold">📅 Atur Jadwal Piket Unit Toilet</h3>
+          <p class="text-[11px] text-slate-300" id="tse-unit-subtitle">-</p>
+        </div>
+        <button type="button" onclick="closeToiletScheduleEditModal()" class="w-7 h-7 rounded-lg bg-slate-800 text-white font-bold">✕</button>
+      </div>
+      <div class="p-4 space-y-3 text-xs">
+        <input type="hidden" id="tse-unit-id" value="" />
+        <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200 flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-teal-900">Isi Cepat Semua Hari (Senin–Sabtu):</span>
+          <div class="flex items-center gap-1.5">
+            <select id="tse-quick-staff" class="px-2 py-1 rounded-lg border border-teal-300 bg-white font-bold text-[11px]"></select>
+            <button type="button" onclick="applyQuickStaffToToiletScheduleModal()" class="px-2.5 py-1 rounded-lg bg-teal-600 text-white font-extrabold text-[11px]">Terapkan</button>
+          </div>
+        </div>
+        <div id="tse-days-rows" class="space-y-1.5"></div>
+        <button type="button" onclick="saveToiletScheduleEditModal()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">
+          💾 Simpan Jadwal Piket Unit
+        </button>
       </div>
     </div>
   </div>
@@ -1922,6 +2460,8 @@
       badal: {},
       badalAssignments: {},
       badalLogs: [],
+      toiletUnits: [],
+      toiletSchedules: {},
       showKpiOnPetugasMobile: false,
       pins: { WAKA_SARANA: '1234', STAFF: '2345' }
     };
@@ -1954,6 +2494,8 @@
       uploadedBeforePhoto: '',
       uploadedCleanPhoto: '',
       uploadedIssuePhoto: '',
+      uploadedResolvePhoto: '',
+      toiletSubTab: 'jadwal',
       galleryVisibleLimit: 18
     };
 
@@ -2551,6 +3093,7 @@ async function syncTrustedServerTime(manualNotify = false) {
         appState.fixedAssets = JSON.parse(JSON.stringify(DEFAULT_FIXED_ASSETS));
       }
       if (!Array.isArray(appState.supplyRequests)) appState.supplyRequests = [];
+      ensureToiletDataInitialized();
     }
 
     function mergeArrayByIdClient(localArr, serverArr) {
@@ -2577,6 +3120,9 @@ async function syncTrustedServerTime(manualNotify = false) {
           if (srv.photo && String(srv.photo).startsWith('http') && (!item.photo || String(item.photo).startsWith('data:'))) {
             merged.photo = srv.photo;
           }
+          if (srv.resolvedPhoto && String(srv.resolvedPhoto).startsWith('http') && (!item.resolvedPhoto || String(item.resolvedPhoto).startsWith('data:'))) {
+            merged.resolvedPhoto = srv.resolvedPhoto;
+          }
           map.set(id, merged);
         }
       });
@@ -2602,6 +3148,7 @@ function buildCompactCacheForLocalStorage() {
               if (String(slim.beforePhoto || '').startsWith('data:')) slim.beforePhoto = '';
               if (String(slim.afterPhoto || '').startsWith('data:')) slim.afterPhoto = '';
               if (String(slim.photo || '').startsWith('data:')) slim.photo = '';
+              if (String(slim.resolvedPhoto || '').startsWith('data:')) slim.resolvedPhoto = '';
               return slim;
             }
             return item;
@@ -2699,8 +3246,27 @@ function applyUploadedDriveUrls(updatedUrls) {
 
       if (updatedUrls.issues && Array.isArray(appState.issues)) {
         appState.issues.forEach(iss => {
-          if (updatedUrls.issues[iss.id] && String(iss.photo || '').startsWith('data:')) {
-            iss.photo = updatedUrls.issues[iss.id];
+          const u = updatedUrls.issues[iss.id];
+          if (typeof u === 'string' && String(iss.photo || '').startsWith('data:')) {
+            iss.photo = u;
+            replacedAny = true;
+          } else if (u && typeof u === 'object') {
+            if (u.photo && String(iss.photo || '').startsWith('data:')) {
+              iss.photo = u.photo;
+              replacedAny = true;
+            }
+            if (u.resolvedPhoto && String(iss.resolvedPhoto || '').startsWith('data:')) {
+              iss.resolvedPhoto = u.resolvedPhoto;
+              replacedAny = true;
+            }
+          }
+        });
+      }
+
+      if (updatedUrls.issueResolvedPhotos && Array.isArray(appState.issues)) {
+        appState.issues.forEach(iss => {
+          if (updatedUrls.issueResolvedPhotos[iss.id] && String(iss.resolvedPhoto || '').startsWith('data:')) {
+            iss.resolvedPhoto = updatedUrls.issueResolvedPhotos[iss.id];
             replacedAny = true;
           }
         });
@@ -2747,12 +3313,18 @@ async function pushStateToGoogleSheets(notify = false) {
         const json = await res.json();
         if (json && json.ok) {
           applyUploadedDriveUrls(json.updatedUrls);
+          // Bersihkan penanda pending hanya untuk log absensi yang sudah ikut terkirim pada push ini
+          (appState.attendanceLogs || []).forEach(item => {
+            if (item && item._isLocalPending && Number(item._updatedAt || 0) <= pushStartedAt) {
+              delete item._isLocalPending;
+            }
+          });
           if (lastLocalMutationAt <= pushStartedAt && !needsResyncAfterCurrentPush) {
             hasPendingLocalChanges = false;
           }
           cloudConfig.lastSyncedAt = new Date().toISOString();
           localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify(cloudConfig));
-         persistAppStateSafely(false); 
+          persistAppStateSafely(false);
           if (notify) showToast('☁️ Data berhasil disimpan ke Google Sheets & Drive!');
         } else if (json && json.error === 'SERVER_BUSY_RETRY') {
           needsResyncAfterCurrentPush = true;
@@ -2770,39 +3342,43 @@ async function pushStateToGoogleSheets(notify = false) {
       }
     }
 
-function reconcileAttendanceLogsFromServer(localLogs, serverLogs) {
+    function reconcileAttendanceLogsFromServer(localLogs, serverLogs) {
       const srvList = Array.isArray(serverLogs) ? serverLogs : [];
       const locList = Array.isArray(localLogs) ? localLogs : [];
+      const hasPendingAttendance = locList.some(item => item && item._isLocalPending);
 
-      // Jika tidak ada perubahan lokal yang belum terkirim, ikuti penuh data dari Google Sheets
+      // Jika tidak ada perubahan lokal maupun absensi pending, ikuti penuh data dari Google Sheets
       // (termasuk jika dikosongkan / di-reset, maka di HP juga ikut kosong/tereset).
-      if (!hasPendingLocalChanges) {
+      if (!hasPendingLocalChanges && !hasPendingAttendance) {
         return srvList.filter(item => item && item.id != null);
       }
 
-      // Jika masih ada perubahan lokal yang menunggu push, gabungkan data server
-      // dengan item lokal baru yang ditandai _isLocalPending agar tidak hilang.
-      const srvMap = new Map();
+      const mergedMap = new Map();
       srvList.forEach(item => {
         if (item && item.id != null) {
-          srvMap.set(String(item.id), item);
+          mergedMap.set(String(item.id), item);
         }
       });
 
-      const mergedMap = new Map(srvMap);
       locList.forEach(item => {
         if (!item || item.id == null) return;
         const id = String(item.id);
         const locTs = Number(item._updatedAt || item.timestamp || 0);
 
         if (!mergedMap.has(id)) {
-          if (item._isLocalPending && locTs >= (lastLocalMutationAt || 0)) {
+          // Pertahankan seluruh log absensi lokal yang masih menunggu terkirim ke server,
+          // tanpa terpengaruh perubahan lastLocalMutationAt dari koleksi lain.
+          if (item._isLocalPending) {
             mergedMap.set(id, item);
           }
         } else {
           const srv = mergedMap.get(id);
           const srvTs = Number(srv._updatedAt || srv.timestamp || 0);
-          mergedMap.set(id, locTs > srvTs ? { ...srv, ...item } : { ...item, ...srv });
+          if (item._isLocalPending && locTs >= srvTs) {
+            mergedMap.set(id, { ...srv, ...item });
+          } else {
+            mergedMap.set(id, locTs > srvTs ? { ...srv, ...item } : { ...item, ...srv });
+          }
         }
       });
 
@@ -2907,6 +3483,17 @@ function reconcileAttendanceLogsFromServer(localLogs, serverLogs) {
             if (Array.isArray(d.customUsers)) appState.customUsers = d.customUsers;
             if (Array.isArray(d.savedMapSnapshot) && d.savedMapSnapshot.length > 0) appState.savedMapSnapshot = d.savedMapSnapshot;
             if (d.workSchedule) appState.workSchedule = d.workSchedule;
+            if (Array.isArray(d.toiletUnits) && d.toiletUnits.length > 0) {
+              appState.toiletUnits = d.toiletUnits;
+            } else if (d.workSchedule && Array.isArray(d.workSchedule.toiletUnits) && d.workSchedule.toiletUnits.length > 0) {
+              appState.toiletUnits = d.workSchedule.toiletUnits;
+            }
+            if (d.toiletSchedules && Object.keys(d.toiletSchedules).length > 0) {
+              appState.toiletSchedules = d.toiletSchedules;
+            } else if (d.workSchedule && d.workSchedule.toiletSchedules && Object.keys(d.workSchedule.toiletSchedules).length > 0) {
+              appState.toiletSchedules = d.workSchedule.toiletSchedules;
+            }
+            ensureToiletDataInitialized();
             if (d.badal) appState.badal = d.badal;
             if (d.badalAssignments) appState.badalAssignments = d.badalAssignments;
             if (d.schoolLocation) appState.schoolLocation = d.schoolLocation;
@@ -3059,6 +3646,7 @@ async function handleLoginSubmit() {
       document.getElementById('btn-pin-settings')?.classList.toggle('hidden', !isManager);
       document.getElementById('btn-cloud-settings')?.classList.toggle('hidden', !isManager);
       document.getElementById('coordinator-map-actions')?.classList.toggle('hidden', !isManager);
+      if (!isManager) document.getElementById('waka-urgent-banner')?.classList.add('hidden');
 
       if (authState.role === 'PETUGAS') {
         document.getElementById('main-app-header').classList.add('hidden');
@@ -3079,11 +3667,15 @@ async function handleLoginSubmit() {
       document.getElementById('login-pin-input').value = '';
       document.getElementById('login-screen').classList.remove('hidden');
       document.getElementById('main-app-header').classList.remove('hidden');
+      document.getElementById('waka-urgent-banner')?.classList.add('hidden');
+      document.getElementById('global-announcement-banner')?.classList.add('hidden');
+      document.getElementById('mob-announcement-box')?.classList.add('hidden');
+      toggleWakaNotifDropdown(false);
     }
 
     function switchMainTab(tab) {
       uiState.activeTab = tab;
-      ['map', 'mobile', 'gallery', 'recap', 'assets'].forEach(t => {
+      ['map', 'mobile', 'gallery', 'recap', 'assets', 'toilet'].forEach(t => {
         document.getElementById(`view-${t}`)?.classList.toggle('hidden', t !== tab);
         const btn = document.getElementById(`tab-btn-${t}`);
         if (btn) {
@@ -3092,11 +3684,13 @@ async function handleLoginSubmit() {
             : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
         }
       });
+      renderAnnouncementsEverywhere();
       if (tab === 'map') renderMap();
       if (tab === 'mobile') renderMobileView();
       if (tab === 'gallery') renderGalleryView();
       if (tab === 'recap') renderRecapView();
       if (tab === 'assets') renderAssetsView();
+      if (tab === 'toilet') renderToiletModuleView();
     }
 
     function refreshAllActiveViews() {
@@ -3109,6 +3703,7 @@ async function handleLoginSubmit() {
       if (uiState.activeTab === 'gallery') renderGalleryView();
       if (uiState.activeTab === 'recap') renderRecapView();
       if (uiState.activeTab === 'assets') renderAssetsView();
+      if (uiState.activeTab === 'toilet') renderToiletModuleView();
     }
 
     function updateNavBadges() {
@@ -3121,6 +3716,18 @@ async function handleLoginSubmit() {
       if (assetBadge) {
         assetBadge.textContent = lowStock + pendingSupply;
         assetBadge.classList.toggle('hidden', (lowStock + pendingSupply) === 0);
+      }
+
+      const openIssues = (appState.issues || []).filter(i => !i.resolved && i.status !== 'Selesai Ditangani').length;
+      const issueBadge = document.getElementById('nav-open-issues-badge');
+      if (issueBadge) {
+        issueBadge.textContent = openIssues;
+        issueBadge.classList.toggle('hidden', openIssues === 0);
+      }
+      const subtabPill = document.getElementById('subtab-open-issues-pill');
+      if (subtabPill) {
+        subtabPill.textContent = openIssues;
+        subtabPill.classList.toggle('hidden', openIssues === 0);
       }
     }
 
@@ -3865,6 +4472,7 @@ async function handleLoginSubmit() {
       document.getElementById('clean-note-input').value = '';
       document.getElementById('clean-before-preview').classList.add('hidden');
       document.getElementById('clean-after-preview').classList.add('hidden');
+      populateCleanModalToiletChecklist(z);
       document.getElementById('clean-report-modal').classList.remove('hidden');
     }
 
@@ -3999,6 +4607,11 @@ async function handleLoginSubmit() {
         zoneName = sel?.options[sel.selectedIndex]?.text || 'Area Kendala';
         badgeText = '⚠️ BUKTI KENDALA SARANA';
         badgeColor = '#dc2626';
+      } else if (target === 'ISSUE_RESOLVED') {
+        const iss = (appState.issues || []).find(i => String(i.id) === String(resolvingIssueId));
+        zoneName = iss?.zoneName || 'Perbaikan Sarpras';
+        badgeText = '✅ BUKTI SELESAI PERBAIKAN';
+        badgeColor = '#059669';
       }
 
       try {
@@ -4029,6 +4642,11 @@ async function handleLoginSubmit() {
           const img = document.getElementById('issue-photo-preview');
           img.src = watermarkedUrl;
           document.getElementById('issue-photo-preview-wrap').classList.remove('hidden');
+        } else if (target === 'ISSUE_RESOLVED') {
+          uiState.uploadedResolvePhoto = watermarkedUrl;
+          const img = document.getElementById('resolve-photo-preview');
+          img.src = watermarkedUrl;
+          document.getElementById('resolve-photo-preview-wrap').classList.remove('hidden');
         }
 
         showToast(`✅ Foto siap (${approxKB} KB) dengan watermark resmi WIB & GPS!`);
@@ -4038,14 +4656,14 @@ async function handleLoginSubmit() {
     }
 
     function submitCleanReport() {
-      const st = getStaffById(authState.staffId);
       const z = appState.zones.find(item => item.id === uiState.activeCleanZoneId);
-      if (!st || !z) return;
+      if (!z) return;
       const eff = getEffectiveAssignee(z);
+      const st = getStaffById(authState.staffId) || eff.staff || { id: authState.staffId || 'admin', name: getActiveUserProfileInfo().name };
       const todayIso = getTodayISO();
       const nowHM = getCurrentTimeHM();
 
-      appState.cleaningLogs.push({
+      const logObj = {
         id: 'cl_' + Date.now(),
         date: todayIso,
         time: nowHM,
@@ -4058,24 +4676,44 @@ async function handleLoginSubmit() {
         isBadal: eff.isBadal,
         note: document.getElementById('clean-note-input').value.trim(),
         beforePhoto: uiState.uploadedBeforePhoto,
-        afterPhoto: uiState.uploadedCleanPhoto
-      });
+        afterPhoto: uiState.uploadedCleanPhoto,
+        _updatedAt: Date.now()
+      };
+
+      const toiletPayload = collectCleanModalToiletChecklist(z);
+      if (toiletPayload) {
+        Object.assign(logObj, toiletPayload);
+      }
+
+      appState.cleaningLogs.push(logObj);
 
       z.lastCleaned = `${todayIso} ${nowHM}`;
       saveState();
       closeCleanReportModal();
-      renderMobileView();
-      showToast(`✅ Laporan kebersihan ${z.name} tersimpan!`);
+      if (uiState.activeTab === 'mobile') renderMobileView();
+      if (uiState.activeTab === 'toilet') renderToiletModuleView();
+      if (uiState.activeTab === 'recap') renderRecapView();
+      showToast(`✅ Laporan kebersihan ${z.name}${toiletPayload ? ' (+ ceklis toilet)' : ''} tersimpan!`);
     }
 
     function openIssueReportModal(zoneId = '') {
       uiState.uploadedIssuePhoto = '';
       document.getElementById('issue-photo-preview-wrap').classList.add('hidden');
       document.getElementById('issue-desc-input').value = '';
+      const itemIn = document.getElementById('issue-item-name');
+      if (itemIn) itemIn.value = '';
+      const urgSel = document.getElementById('issue-urgency-select');
+      if (urgSel) urgSel.value = 'Sedang';
+      const dateIn = document.getElementById('issue-reported-date');
+      if (dateIn) dateIn.value = getTodayISO();
+      const repIn = document.getElementById('issue-reporter-input');
+      const st = getStaffById(authState.staffId);
+      if (repIn) repIn.value = st?.name || getActiveUserProfileInfo().name || '';
+
       const sel = document.getElementById('issue-zone-select');
-      sel.innerHTML = appState.zones.map(z => `<option value="${z.id}">${z.name}</option>`).join('');
+      sel.innerHTML = appState.zones.map(z => `<option value="${z.id}">${escapeHtml(z.name)}</option>`).join('');
       if (zoneId) sel.value = zoneId;
-      document.getElementById('issue-modal-zone-name').textContent = sel.options[sel.selectedIndex]?.text || '-';
+      onIssueZoneSelectionChange();
       document.getElementById('issue-report-modal').classList.remove('hidden');
     }
 
@@ -4089,31 +4727,46 @@ async function handleLoginSubmit() {
       const z = appState.zones.find(item => item.id === zoneId);
       const desc = document.getElementById('issue-desc-input').value.trim();
       if (!desc) {
-        showToast('Uraian kendala wajib diisi.', 'error');
+        showToast('Uraian kendala / kerusakan wajib diisi.', 'error');
         return;
       }
+
+      const reportedDate = document.getElementById('issue-reported-date')?.value || getTodayISO();
+      const reporterName = (document.getElementById('issue-reporter-input')?.value || '').trim() || st?.name || getActiveUserProfileInfo().name;
+      const locationType = document.getElementById('issue-location-type')?.value || inferLocationTypeForZone(z);
+      const itemName = (document.getElementById('issue-item-name')?.value || '').trim();
+      const urgency = document.getElementById('issue-urgency-select')?.value || 'Sedang';
 
       appState.issues.push({
         id: 'iss_' + Date.now(),
         zoneId: z?.id || '',
         zoneName: z?.name || 'Area Umum',
+        locationType,
+        itemName,
+        urgency,
+        reportedDate,
         staffId: st?.id || '',
-        staffName: st?.name || getActiveUserProfileInfo().name,
+        staffName: reporterName,
         category: document.getElementById('issue-category-select').value,
         desc,
         photo: uiState.uploadedIssuePhoto || '',
+        resolvedPhoto: '',
         status: 'Menunggu Tindak Lanjut',
+        handlerName: '',
         handlerNote: '',
-        createdAt: `${getTodayISO()} ${getCurrentTimeHM()}`,
+        createdAt: `${reportedDate} ${getCurrentTimeHM()}`,
+        resolvedDate: '',
         resolvedAt: '',
-        resolved: false
+        resolved: false,
+        _updatedAt: Date.now()
       });
 
       saveState();
       closeIssueReportModal();
       if (uiState.activeTab === 'mobile') renderMobileView();
       if (uiState.activeTab === 'recap') renderRecapView();
-      showToast('⚠️ Laporan kendala berhasil dikirim ke Waka & Staff Sarpras!');
+      if (uiState.activeTab === 'toilet') renderToiletModuleView();
+      showToast('⚠️ Laporan kerusakan berhasil dicatat ke Buku Laporan Kerusakan!');
     }
 
     function renderGalleryView() {
@@ -4809,30 +5462,66 @@ async function handleLoginSubmit() {
       const list = (appState.issues || []).slice().reverse();
       tbody.innerHTML = list.length === 0
         ? `<tr><td colspan="6" class="py-4 text-center text-slate-400">Belum ada laporan kendala fasilitas.</td></tr>`
-        : list.map(i => `
+        : list.map(i => {
+            const locType = i.locationType || inferLocationTypeForZone(appState.zones.find(z => z.id === i.zoneId) || { name: i.zoneName });
+            const resolvedStr = i.resolvedDate || i.resolvedAt || '';
+            const statusCls = i.resolved
+              ? 'bg-emerald-100 text-emerald-800'
+              : (i.status === 'Sedang Diproses' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800');
+            return `
             <tr>
-              <td class="py-2.5 px-3"><strong>${escapeHtml(i.zoneName)}</strong><div class="text-[10px] text-slate-400">${escapeHtml(i.createdAt)}</div></td>
+              <td class="py-2.5 px-3">
+                <strong>${escapeHtml(i.zoneName)}</strong>
+                <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-bold">${escapeHtml(locType)}</span>
+                <div class="text-[10px] text-slate-400">Lapor: ${escapeHtml(i.reportedDate || i.createdAt)}</div>
+              </td>
               <td class="py-2.5 px-3 font-bold">${escapeHtml(i.staffName)}</td>
-              <td class="py-2.5 px-3"><span class="font-bold text-rose-700">${escapeHtml(i.category)}</span><div>${escapeHtml(i.desc)}</div></td>
-              <td class="py-2.5 px-3">${i.photo ? `<img src="${escapeHtml(i.photo)}" onclick="openPhotoLightbox('${escapeJsAttr(i.photo)}','${escapeJsAttr(i.zoneName)}','${escapeJsAttr(i.staffName)}')" class="w-12 h-12 object-cover rounded-lg cursor-pointer border" />` : '-'}</td>
-              <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${i.resolved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${i.status}</span></td>
-              <td class="py-2.5 px-3 no-print"><button type="button" onclick="openResolveIssueModal('${i.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px]">🛠️ Tindak Lanjut</button></td>
+              <td class="py-2.5 px-3">
+                <span class="font-bold text-rose-700">${escapeHtml(i.category)}</span>${i.itemName ? ` • <span class="font-bold text-slate-800">${escapeHtml(i.itemName)}</span>` : ''}
+                <div>${escapeHtml(i.desc)}</div>
+                ${i.handlerNote ? `<div class="text-[10px] text-emerald-700 font-semibold mt-0.5">🛠️ ${escapeHtml(i.handlerNote)}${i.handlerName ? ` (${escapeHtml(i.handlerName)})` : ''}</div>` : ''}
+              </td>
+              <td class="py-2.5 px-3">
+                <div class="flex items-center gap-1">
+                  ${i.photo ? `<img src="${escapeHtml(i.photo)}" title="Foto Kerusakan" onclick="openPhotoLightbox('${escapeJsAttr(i.photo)}','${escapeJsAttr(i.zoneName)} (Awal)','${escapeJsAttr(i.staffName)}')" class="w-11 h-11 object-cover rounded-lg cursor-pointer border" />` : '<span class="text-slate-400">-</span>'}
+                  ${i.resolvedPhoto ? `<img src="${escapeHtml(i.resolvedPhoto)}" title="Foto Selesai Perbaikan" onclick="openPhotoLightbox('${escapeJsAttr(i.resolvedPhoto)}','${escapeJsAttr(i.zoneName)} (Selesai)','${escapeJsAttr(i.handlerName || 'Sarpras')}')" class="w-11 h-11 object-cover rounded-lg cursor-pointer border-2 border-emerald-400" />` : ''}
+                </div>
+              </td>
+              <td class="py-2.5 px-3">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${statusCls}">${escapeHtml(i.status)}</span>
+                ${resolvedStr ? `<div class="text-[10px] text-emerald-700 font-bold mt-0.5">Selesai: ${escapeHtml(resolvedStr)}</div>` : ''}
+              </td>
+              <td class="py-2.5 px-3 no-print"><button type="button" onclick="openResolveIssueModal('${escapeJsAttr(i.id)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px]">🛠️ Tindak Lanjut</button></td>
             </tr>
-          `).join('');
+          `;
+          }).join('');
     }
 
     function openResolveIssueModal(issueId) {
       const iss = (appState.issues || []).find(i => String(i.id) === String(issueId));
       if (!iss) return;
       resolvingIssueId = iss.id;
-      document.getElementById('resolve-issue-subtitle').textContent = `${iss.zoneName} • ${iss.staffName}`;
-      document.getElementById('resolve-issue-summary').innerHTML = `<strong>${iss.category}:</strong> ${iss.desc}`;
+      uiState.uploadedResolvePhoto = iss.resolvedPhoto || '';
+      document.getElementById('resolve-issue-subtitle').textContent = `${iss.zoneName} • ${iss.staffName} (${iss.reportedDate || iss.createdAt || '-'})`;
+      document.getElementById('resolve-issue-summary').innerHTML = `<div><strong>${escapeHtml(iss.category)}${iss.itemName ? ' — ' + escapeHtml(iss.itemName) : ''}:</strong> ${escapeHtml(iss.desc)}</div>`;
       const statusSel = document.getElementById('resolve-status-select');
-      if (statusSel) statusSel.value = iss.status === 'Selesai Ditangani' ? 'Selesai Ditangani' : 'Sedang Diproses';
-      document.getElementById('resolve-date-input').value = iss.resolvedDate || getTodayISO();
+      if (statusSel) statusSel.value = iss.status === 'Selesai Ditangani' ? 'Selesai Ditangani' : (iss.status === 'Menunggu Tindak Lanjut' ? 'Sedang Diproses' : iss.status);
+      document.getElementById('resolve-date-input').value = iss.resolvedDate || normalizeISODate(iss.resolvedAt) || getTodayISO();
+      const handlerNameIn = document.getElementById('resolve-handler-name');
+      if (handlerNameIn) handlerNameIn.value = iss.handlerName || getActiveUserProfileInfo().name || '';
+      const handlerNoteIn = document.getElementById('resolve-handler-note');
+      if (handlerNoteIn) handlerNoteIn.value = iss.handlerNote || '';
+      const prevWrap = document.getElementById('resolve-photo-preview-wrap');
+      const prevImg = document.getElementById('resolve-photo-preview');
+      if (iss.resolvedPhoto && prevWrap && prevImg) {
+        prevImg.src = iss.resolvedPhoto;
+        prevWrap.classList.remove('hidden');
+      } else if (prevWrap) {
+        prevWrap.classList.add('hidden');
+      }
       toggleResolveDateInput();
       document.getElementById('resolve-asset-select').innerHTML = `<option value="">-- Tidak pakai barang gudang --</option>` +
-        (appState.assets || []).map(a => `<option value="${a.id}">[${a.code}] ${a.name} (Stok: ${a.stock})</option>`).join('');
+        (appState.assets || []).map(a => `<option value="${a.id}">[${escapeHtml(a.code)}] ${escapeHtml(a.name)} (Stok: ${a.stock})</option>`).join('');
       document.getElementById('resolve-issue-modal').classList.remove('hidden');
     }
 
@@ -4854,6 +5543,8 @@ async function handleLoginSubmit() {
       const stVal = document.getElementById('resolve-status-select').value;
       const assetId = document.getElementById('resolve-asset-select').value;
       const qty = Math.max(1, parseInt(document.getElementById('resolve-asset-qty').value || '1', 10));
+      const handlerName = (document.getElementById('resolve-handler-name')?.value || '').trim() || getActiveUserProfileInfo().name;
+      let handlerNote = (document.getElementById('resolve-handler-note')?.value || '').trim();
 
       if (assetId) {
         const asset = (appState.assets || []).find(a => String(a.id) === String(assetId));
@@ -4871,21 +5562,39 @@ async function handleLoginSubmit() {
             unit: asset.unit,
             remainingStock: asset.stock,
             reportedBy: iss.staffName,
-            handledBy: getActiveUserProfileInfo().name,
+            handledBy: handlerName,
             note: `Perbaikan kendala: ${iss.desc}`
           });
+          const assetTag = `[Pakai ${qty} ${asset.unit} ${asset.name}]`;
+          if (!handlerNote.includes(asset.name)) {
+            handlerNote = handlerNote ? `${handlerNote} ${assetTag}` : assetTag;
+          }
         }
       }
 
       iss.status = stVal;
       iss.resolved = stVal === 'Selesai Ditangani';
-      if (iss.resolved) iss.resolvedAt = document.getElementById('resolve-date-input').value || getTodayISO();
-      iss.handlerNote = document.getElementById('resolve-handler-note').value.trim();
+      if (iss.resolved) {
+        const rd = document.getElementById('resolve-date-input').value || getTodayISO();
+        iss.resolvedDate = rd;
+        iss.resolvedAt = rd;
+      } else {
+        iss.resolvedDate = '';
+        iss.resolvedAt = '';
+      }
+      iss.handlerName = handlerName;
+      iss.handlerNote = handlerNote;
+      if (uiState.uploadedResolvePhoto) {
+        iss.resolvedPhoto = uiState.uploadedResolvePhoto;
+      }
+      iss._updatedAt = Date.now();
 
       saveState();
       closeResolveIssueModal();
-      renderRecapView();
-      showToast('✅ Tindak lanjut kendala berhasil disimpan!');
+      if (uiState.activeTab === 'recap') renderRecapView();
+      if (uiState.activeTab === 'toilet') renderToiletModuleView();
+      if (uiState.activeTab === 'assets') renderAssetsView();
+      showToast('✅ Tindak lanjut kerusakan & tanggal perbaikan berhasil disimpan!');
     }
 
     // GUDANG & ASET SARPRAS
@@ -5367,10 +6076,13 @@ async function handleLoginSubmit() {
         if (s || e) staffShifts[st.id] = { start: s, end: e };
       });
       appState.workSchedule = {
+        ...(appState.workSchedule || {}),
         defaultStart: document.getElementById('ws-default-start').value.trim() || '06:30:00',
         defaultEnd: document.getElementById('ws-default-end').value.trim() || '15:00:00',
         toleranceMinutes: Number(document.getElementById('ws-tolerance-min').value || 15),
-        staffShifts
+        staffShifts,
+        toiletUnits: appState.toiletUnits || (appState.workSchedule || {}).toiletUnits || [],
+        toiletSchedules: appState.toiletSchedules || (appState.workSchedule || {}).toiletSchedules || {}
       };
       saveState();
       document.getElementById('work-schedule-modal').classList.add('hidden');
@@ -5429,18 +6141,31 @@ function openPinSettingsModal() {
       const latest = (appState.announcements || [])[0];
       const deskBanner = document.getElementById('global-announcement-banner');
       const mobBox = document.getElementById('mob-announcement-box');
-      if (!latest) {
+      if (!latest || !authState.loggedIn) {
         deskBanner?.classList.add('hidden');
         mobBox?.classList.add('hidden');
         return;
       }
+
+      const isPetugas = authState.role === 'PETUGAS';
+      const isManager = authState.role === 'WAKA_SARANA' || authState.role === 'STAFF';
+
       if (deskBanner) {
-        deskBanner.classList.remove('hidden');
-        deskBanner.innerHTML = `<div class="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 flex items-center justify-between gap-2"><div>📢 <strong>${latest.title}:</strong> ${latest.body}</div><span class="text-[10px] text-indigo-600 font-bold shrink-0">${latest.date}</span></div>`;
+        if (isManager && uiState.activeTab !== 'mobile') {
+          deskBanner.classList.remove('hidden');
+          deskBanner.innerHTML = `<div class="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 flex items-center justify-between gap-2"><div>📢 <strong>${latest.title}:</strong> ${latest.body}</div><span class="text-[10px] text-indigo-600 font-bold shrink-0">${latest.date}</span></div>`;
+        } else {
+          deskBanner.classList.add('hidden');
+        }
       }
+
       if (mobBox) {
-        mobBox.classList.remove('hidden');
-        mobBox.innerHTML = `<div class="p-3 rounded-2xl bg-indigo-600 text-white text-xs shadow-xs"><div class="font-extrabold">📢 ${latest.title}</div><div class="text-[11px] opacity-95 mt-0.5">${latest.body}</div></div>`;
+        if (isPetugas || uiState.activeTab === 'mobile') {
+          mobBox.classList.remove('hidden');
+          mobBox.innerHTML = `<div class="p-3 rounded-2xl bg-indigo-600 text-white text-xs shadow-xs"><div class="font-extrabold">📢 ${latest.title}</div><div class="text-[11px] opacity-95 mt-0.5">${latest.body}</div></div>`;
+        } else {
+          mobBox.classList.add('hidden');
+        }
       }
     }
 
@@ -5467,10 +6192,15 @@ function openPinSettingsModal() {
         badge.classList.toggle('hidden', total === 0);
       }
       if (hdrCnt) hdrCnt.textContent = total;
-      if (urgentBanner && (authState.role === 'WAKA_SARANA' || authState.role === 'STAFF')) {
-        urgentBanner.classList.toggle('hidden', total === 0);
-        const txt = document.getElementById('waka-urgent-banner-text');
-        if (txt) txt.textContent = `🔔 Terdapat ${pendingLeaves.length} pengajuan izin/banding, ${pendingSupplies.length} permintaan alat kebersihan, dan ${openIssues.length} laporan kendala yang menunggu tindakan.`;
+      if (urgentBanner) {
+        const isManager = authState.loggedIn && (authState.role === 'WAKA_SARANA' || authState.role === 'STAFF');
+        if (isManager) {
+          urgentBanner.classList.toggle('hidden', total === 0);
+          const txt = document.getElementById('waka-urgent-banner-text');
+          if (txt) txt.textContent = `🔔 Terdapat ${pendingLeaves.length} pengajuan izin/banding, ${pendingSupplies.length} permintaan alat kebersihan, dan ${openIssues.length} laporan kendala yang menunggu tindakan.`;
+        } else {
+          urgentBanner.classList.add('hidden');
+        }
       }
 
       if (list) {
@@ -5523,7 +6253,9 @@ function openPinSettingsModal() {
         isOutOfAreaAllowed: true,
         reason: statusVal === 'Hadir' ? '' : statusVal,
         note: document.getElementById('manual-att-note').value.trim() || 'Input Manual Waka Sarana',
-        approvalStatus: 'APPROVED'
+        approvalStatus: 'APPROVED',
+        _updatedAt: Date.now(),
+        _isLocalPending: true
       });
       saveState();
       closeManualAttendanceModal();
@@ -5542,6 +6274,16 @@ function openPinSettingsModal() {
       document.getElementById('pdf-month-year').value = yr || '2026';
       document.getElementById('pdf-year-single').value = yr || '2026';
       document.getElementById('pdf-doc-number').value = `421.3 / ${String((appState.cleaningLogs || []).length + 101).padStart(3, '0')} / SARPRAS-SMAN3 / ${yr || '2026'}`;
+      ensureToiletDataInitialized();
+      const unitSel = document.getElementById('pdf-toilet-unit-select');
+      if (unitSel) {
+        unitSel.innerHTML = (appState.toiletUnits || []).map(u => `<option value="${u.id}">[${u.gender}] ${escapeHtml(u.name)}</option>`).join('');
+      }
+      const tm = document.getElementById('pdf-toilet-month');
+      if (tm) tm.value = mo || '01';
+      const ty = document.getElementById('pdf-toilet-year');
+      if (ty) ty.value = yr || '2026';
+      togglePdfDocTypeOptions();
       document.getElementById('pdf-options-modal').classList.remove('hidden');
     }
 
@@ -5558,6 +6300,47 @@ function openPinSettingsModal() {
 
     function executeFilteredPdfPrint() {
       const docType = document.getElementById('pdf-doc-type')?.value || 'BERITA_ACARA';
+      if (docType === 'JADWAL_PIKET_TOILET') {
+        const g = document.getElementById('pdf-toilet-gender-select')?.value || 'ALL';
+        const docNo = document.getElementById('pdf-doc-number')?.value.trim() || '';
+        closePdfOptionsModal();
+        printToiletScheduleDoc(g, docNo);
+        return;
+      }
+      if (docType === 'KONTROL_TOILET') {
+        const uId = document.getElementById('pdf-toilet-unit-select')?.value || '';
+        const mo = document.getElementById('pdf-toilet-month')?.value || getTodayISO().slice(5, 7);
+        const yr = document.getElementById('pdf-toilet-year')?.value.trim() || getTodayISO().slice(0, 4);
+        const isBlank = (document.getElementById('pdf-toilet-blank-mode')?.value || 'FILLED') === 'BLANK';
+        closePdfOptionsModal();
+        printToiletControlSheet(isBlank, { unitId: uId, month: mo, year: yr });
+        return;
+      }
+      if (docType === 'BUKU_KERUSAKAN') {
+        const loc = document.getElementById('pdf-damage-loc')?.value || 'ALL';
+        const st = document.getElementById('pdf-damage-status')?.value || 'ALL';
+        const incPhotos = !!document.getElementById('pdf-damage-photos')?.checked;
+        const pType = document.getElementById('pdf-period-type')?.value || 'BULANAN';
+        let fromD = '', toD = '';
+        if (pType === 'HARIAN') {
+          fromD = toD = document.getElementById('pdf-date-single')?.value || getTodayISO();
+        } else if (pType === 'BULANAN') {
+          const ms = document.getElementById('pdf-month-start')?.value || '01';
+          const me = document.getElementById('pdf-month-end')?.value || '12';
+          const yr = document.getElementById('pdf-month-year')?.value.trim() || getTodayISO().slice(0, 4);
+          fromD = `${yr}-${ms}-01`;
+          toD = `${yr}-${me}-31`;
+        } else {
+          const yr = document.getElementById('pdf-year-single')?.value.trim() || getTodayISO().slice(0, 4);
+          fromD = `${yr}-01-01`;
+          toD = `${yr}-12-31`;
+        }
+        const docNo = document.getElementById('pdf-doc-number')?.value.trim() || '';
+        closePdfOptionsModal();
+        printDamageLogBook({ fromDate: fromD, toDate: toD, locationType: loc, status: st, includePhotos: incPhotos, docNumber: docNo });
+        return;
+      }
+      setDynamicPrintOrientation('portrait');
       const staffFilter = document.getElementById('pdf-filter-staff')?.value || 'ALL';
       const periodType = document.getElementById('pdf-period-type')?.value || 'HARIAN';
       const docNumber = document.getElementById('pdf-doc-number')?.value.trim() || '421.3 / 101 / SARPRAS-SMAN3 / 2026';
@@ -5608,6 +6391,8 @@ function openPinSettingsModal() {
       const resolvedIssuesCnt = filteredIssues.filter(i => i.resolved).length;
 
       closePdfOptionsModal();
+      document.getElementById('print-map-container')?.classList.add('hidden');
+      document.getElementById('print-petugas-container')?.classList.add('hidden');
       const box = document.getElementById('print-report-container');
       box.classList.remove('hidden');
 
@@ -5850,6 +6635,8 @@ function openPinSettingsModal() {
         </div>
       `;
 
+      document.getElementById('print-report-container')?.classList.add('hidden');
+      document.getElementById('print-petugas-container')?.classList.add('hidden');
       box.classList.remove('hidden');
       const cleanupPrintMap = () => {
         box.classList.add('hidden');
@@ -6163,6 +6950,9 @@ function openPinSettingsModal() {
     function renderMobileAttendanceCard() {
       const st = getStaffById(authState.staffId);
       if (!st) return;
+      if (typeof getMobileAttendanceRenderSignature === 'function') {
+        window._lastMobileAttRenderSig = getMobileAttendanceRenderSignature();
+      }
 
       const isAsn = isStaffExemptFromLocalAttendance(st);
       const todayIso = getTodayISO();
@@ -6410,7 +7200,8 @@ function openPinSettingsModal() {
           reason: '',
           note: isManagerSimulating ? 'Simulasi Presensi oleh Pengelola' : '',
           approvalStatus: 'APPROVED',
-          _updatedAt: Date.now()
+          _updatedAt: Date.now(),
+          _isLocalPending: true
         };
         appState.attendanceLogs.push(att);
         saveState();
@@ -6442,6 +7233,7 @@ function openPinSettingsModal() {
 
         att.checkOut = nowHMS;
         att._updatedAt = Date.now();
+        att._isLocalPending = true;
         saveState();
         renderMobileAttendanceCard();
         showToast(`🏠 Absen Pulang ${st.name} berhasil pukul ${nowHMS} WIB!`);
@@ -6513,7 +7305,9 @@ function openPinSettingsModal() {
           isOutOfAreaAllowed: reason === 'Dinas Luar',
           reason,
           note: note || reason,
-          approvalStatus: 'PENDING'
+          approvalStatus: 'PENDING',
+          _updatedAt: Date.now(),
+          _isLocalPending: true
         });
         cur.setDate(cur.getDate() + 1);
       }
@@ -6571,7 +7365,9 @@ function openPinSettingsModal() {
         isOutOfAreaAllowed: true,
         reason: 'Klaim Banding',
         note: reason,
-        approvalStatus: 'PENDING'
+        approvalStatus: 'PENDING',
+        _updatedAt: Date.now(),
+        _isLocalPending: true
       });
 
       saveState();
@@ -7086,22 +7882,40 @@ function openPinSettingsModal() {
       renderCustomUserManagerList();
       showToast('Akun Pimpinan / TU dihapus.');
     }
+    function toggleMaskedPasswordReveal(btn) {
+      const span = btn?.parentElement?.querySelector('[data-masked-pass]');
+      if (!span) return;
+      const isRevealed = span.dataset.revealed === '1';
+      if (isRevealed) {
+        span.textContent = '••••••';
+        span.dataset.revealed = '0';
+        btn.textContent = '👁️';
+        btn.title = 'Tampilkan password';
+      } else {
+        span.textContent = span.dataset.maskedPass || '•••• (Server)';
+        span.dataset.revealed = '1';
+        btn.textContent = '🙈';
+        btn.title = 'Sembunyikan password';
+      }
+    }
+
     function renderStaffManagerList() {
       const box = document.getElementById('staff-manager-list');
       if (!box) return;
       box.innerHTML = appState.staff.map(st => {
         const coord = (appState.sarpras || []).find(sp => sp.id === st.coordinatorId);
         const isAsn = isStaffExemptFromLocalAttendance(st);
+        const hasPass = Boolean(st.password);
         return `
           <div class="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200">
             <div class="flex items-center gap-2">
-              <span class="w-3 h-3 rounded-full" style="background:${st.color}"></span>
+              <span class="w-3 h-3 rounded-full" style="background:${escapeHtml(st.color || '#64748b')}"></span>
               <div>
                 <div class="flex items-center gap-1.5 font-extrabold text-slate-900">
-                  <span>${st.name}</span>
+                  <span>${escapeHtml(st.name)}</span>
                   <span class="px-1.5 py-0.2 rounded-full text-[9px] font-extrabold ${isAsn ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-700'}">${isAsn ? '🏛️ ASN' : 'Non-ASN'}</span>
                 </div>
-                <div class="text-[10px] text-slate-500">Koord: ${coord ? coord.name : '-'} • Pass: <span class="font-mono">${st.password ? escapeHtml(st.password) : '•••• (Server)'}</span>div>
+                <div class="text-[10px] text-slate-500">Koord: ${escapeHtml(coord ? coord.name : '-')} • Pass: <span class="font-mono" data-masked-pass="${escapeHtml(st.password || '')}" data-revealed="0">${hasPass ? '••••••' : '•••• (Server)'}</span>${hasPass ? ` <button type="button" onclick="toggleMaskedPasswordReveal(this)" class="ml-0.5 text-[10px] hover:opacity-75" title="Tampilkan password">👁️</button>` : ''}</div>
               </div>
             </div>
             <div class="flex items-center gap-1">
@@ -7392,12 +8206,8 @@ function openPetugasPrintModal() {
 
       const container = document.getElementById('print-petugas-container');
       container.innerHTML = `
-        <style>
-          @media print {
-            @page { size: A4 portrait; margin: 12mm; }
-            body > *:not(#print-petugas-container) { display: none !important; }
-            #print-petugas-container { display: block !important; width: 100% !important; font-family: 'Times New Roman', Georgia, serif; color: #0f172a; }
-          }
+        <style id="print-petugas-page-style">
+          @page { size: A4 portrait; margin: 12mm; }
         </style>
         <div style="max-width:780px;margin:0 auto;padding:8px;font-family:'Times New Roman',Georgia,serif;color:#0f172a;font-size:11px;line-height:1.4;">
           <div style="text-align:center;border-bottom:3px double #0f172a;padding-bottom:8px;margin-bottom:10px;">
@@ -7502,29 +8312,78 @@ function openPetugasPrintModal() {
       `;
 
       closePetugasPrintModal();
+      document.getElementById('print-report-container')?.classList.add('hidden');
+      document.getElementById('print-map-container')?.classList.add('hidden');
       container.classList.remove('hidden');
 
+      let isPrintCleaned = false;
       const cleanupPrint = () => {
+        if (isPrintCleaned) return;
+        isPrintCleaned = true;
         container.classList.add('hidden');
+        container.innerHTML = '';
         window.removeEventListener('afterprint', cleanupPrint);
       };
       window.addEventListener('afterprint', cleanupPrint);
 
       setTimeout(() => {
         window.print();
-        setTimeout(() => container.classList.add('hidden'), 2000);
+        setTimeout(cleanupPrint, 2000);
       }, 300);
     }
    // =========================================================================
     // JAM REAL-TIME WIB & INISIALISASI APLIKASI
     // =========================================================================
+    function getMobileAttendanceRenderSignature() {
+      if (typeof authState === 'undefined' || !authState.loggedIn || authState.role !== 'PETUGAS') return '';
+      const st = getStaffById(authState.staffId);
+      if (!st) return '';
+      const todayIso = getTodayISO();
+      const nowHm = typeof getSafeWibHM === 'function' ? getSafeWibHM() : getCurrentTimeHM();
+      const shift = typeof getStaffWorkShift === 'function' ? getStaffWorkShift(st.id) : { start: '06:30:00', end: '15:00:00' };
+      const isAsn = isStaffExemptFromLocalAttendance(st) ? '1' : '0';
+      const att = (appState.attendanceLogs || []).find(a =>
+        String(a.staffId) === String(st.id) && normalizeISODate(a.date) === todayIso
+      );
+      const el = att?.earlyLeave || null;
+      const myEarlyKey = (appState.attendanceLogs || [])
+        .filter(a => a && String(a.staffId) === String(st.id) && a.earlyLeave)
+        .map(a => `${a.id}:${a.earlyLeave?.approvalStatus || ''}:${a.checkOut || ''}:${a._updatedAt || 0}`)
+        .join(',');
+
+      return [
+        st.id,
+        todayIso,
+        nowHm,
+        isAsn,
+        shift?.start || '',
+        shift?.end || '',
+        att ? `${att.id}|${att.status}|${att.approvalStatus}|${att.checkIn}|${att.checkOut}|${att.isLate}|${att.lateMinutes}|${att.reason}|${att.note}|${att._updatedAt || 0}` : 'NONE',
+        el ? `${el.approvalStatus}|${el.requestedAt || el.requestedTime || ''}|${el.reviewedAt || ''}|${el.reviewedBy || ''}` : 'NO_EL',
+        myEarlyKey
+      ].join('##');
+    }
+
     function startLiveClock() {
       const update = () => {
         const el = document.getElementById('mob-live-datetime');
-        if (!el) return;
         const todayIso = getTodayISO();
-        const label = formatIndonesianDateWithDay(todayIso).toUpperCase();
-        el.textContent = `${label} | ${getCurrentTimeHMS()} WIB`;
+        if (el) {
+          const label = formatIndonesianDateWithDay(todayIso).toUpperCase();
+          el.textContent = `${label} | ${getCurrentTimeHMS()} WIB`;
+        }
+        // Render ulang kartu presensi HP hanya jika menit WIB / status shift / data presensi berubah
+        if (typeof authState !== 'undefined' && authState.loggedIn && authState.role === 'PETUGAS') {
+          const sig = getMobileAttendanceRenderSignature();
+          if (sig && sig !== window._lastMobileAttRenderSig) {
+            window._lastMobileAttRenderSig = sig;
+            if (typeof renderMobileAttendanceCard === 'function') {
+              renderMobileAttendanceCard();
+            } else if (typeof updatePetugasEarlyLeaveButtonState === 'function') {
+              updatePetugasEarlyLeaveButtonState();
+            }
+          }
+        }
       };
       update();
       setInterval(update, 1000);
@@ -7701,11 +8560,14 @@ function openPetugasPrintModal() {
         .slice(0, 5);
 
       if (myEarlyLogs.length === 0) {
-        box.innerHTML = '';
+        if (box._lastRenderedHtml !== '') {
+          box.innerHTML = '';
+          box._lastRenderedHtml = '';
+        }
         return;
       }
 
-      box.innerHTML = `
+      const nextHtml = `
         <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-[11px]">
           <div class="flex items-center justify-between">
             <span class="font-extrabold text-slate-800">📋 Rekap Izin Pulang Cepat Saya</span>
@@ -7753,6 +8615,10 @@ function openPetugasPrintModal() {
           }).join('')}
         </div>
       `;
+      if (box._lastRenderedHtml !== nextHtml) {
+        box.innerHTML = nextHtml;
+        box._lastRenderedHtml = nextHtml;
+      }
     }
 
     function updatePetugasEarlyLeaveButtonState() {
@@ -7805,18 +8671,6 @@ function openPetugasPrintModal() {
       }
 
       renderPetugasEarlyLeaveRecapCard(btn);
-    }
-
-    if (!window._earlyLeaveBtnWatcher) {
-      window._earlyLeaveBtnWatcher = setInterval(() => {
-        if (typeof authState !== 'undefined' && authState.loggedIn && authState.role === 'PETUGAS') {
-          if (typeof renderMobileAttendanceCard === 'function') {
-            renderMobileAttendanceCard();
-          } else {
-            updatePetugasEarlyLeaveButtonState();
-          }
-        }
-      }, 1500);
     }
 
     // =========================================================================
@@ -8378,17 +9232,1355 @@ function renderEarlyLeaveApprovalPanel() {
       }
       listContainer.prepend(sec);
     }
+
+    // =========================================================================
+    // MODUL v4: JADWAL PIKET TOILET, LEMBAR KONTROL KEBERSIHAN & BUKU KERUSAKAN
+    // Kompatibel penuh dengan Backend Apps Script v10.1 (cleaningLogs, issues,
+    // workSchedule) & v10.2 (toiletUnits, toiletSchedules, resolvedPhoto)
+    // =========================================================================
+    const TOILET_DAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const TOILET_INDICATORS = [
+      { key: 'lantai', label: 'Lantai & Dinding', short: 'Lantai' },
+      { key: 'kloset', label: 'Kloset / Urinoir', short: 'Kloset' },
+      { key: 'air', label: 'Ketersediaan Air', short: 'Air' },
+      { key: 'sabun', label: 'Sabun / Handwash', short: 'Sabun' },
+      { key: 'sampah', label: 'Tempat Sampah', short: 'Sampah' },
+      { key: 'bau', label: 'Bau & Ventilasi', short: 'Bau' },
+      { key: 'lampuKeran', label: 'Lampu, Keran & Pintu', short: 'Lampu/Keran' }
+    ];
+    const TOILET_STATUS_META = {
+      BERSIH: { symbol: '✓', label: 'Bersih', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+      CUKUP:  { symbol: '~', label: 'Cukup',  cls: 'bg-amber-100 text-amber-800 border-amber-200' },
+      KOTOR:  { symbol: '✗', label: 'Kotor',  cls: 'bg-rose-100 text-rose-800 border-rose-200' },
+      RUSAK:  { symbol: '!', label: 'Rusak',  cls: 'bg-red-600 text-white border-red-700' }
+    };
+    const TOILET_GENDER_BADGE = {
+      PUTRA: { label: 'Toilet Putra', icon: '🚹', cls: 'bg-sky-100 text-sky-800 border-sky-200' },
+      PUTRI: { label: 'Toilet Putri', icon: '🚺', cls: 'bg-pink-100 text-pink-800 border-pink-200' },
+      GURU:  { label: 'Toilet Guru/Pimpinan', icon: '👔', cls: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
+      UMUM:  { label: 'Toilet Umum', icon: '🚻', cls: 'bg-slate-100 text-slate-700 border-slate-200' }
+    };
+    const INDONESIAN_MONTHS = {
+      '01': 'Januari', '02': 'Februari', '03': 'Maret', '04': 'April',
+      '05': 'Mei', '06': 'Juni', '07': 'Juli', '08': 'Agustus',
+      '09': 'September', '10': 'Oktober', '11': 'November', '12': 'Desember'
+    };
+
+    function isSarprasAdminRole() {
+      return authState.role === 'WAKA_SARANA' || authState.role === 'STAFF';
+    }
+
+    function isToiletZone(zone) {
+      if (!zone) return false;
+      return /\bWC\b|TOILET|KAMAR\s*MANDI/i.test(String(zone.name || ''));
+    }
+
+    function inferDefaultToiletUnitMeta(zone, idx) {
+      const up = String(zone.name || '').toUpperCase().trim();
+      const r1 = Number(zone.r1 || 0);
+      const c1 = Number(zone.c1 || 0);
+      if (up === 'WC 12 UNIT') return { name: 'WC 12 Unit (Gd. 3 Lantai - Putra)', gender: 'PUTRA', locationNote: 'Gedung 3 Lantai' };
+      if (up === 'WC 8 UNIT') return { name: 'WC 8 Unit (Gd. 3 Lantai - Putri)', gender: 'PUTRI', locationNote: 'Gedung 3 Lantai / GOR' };
+      if (up === 'WC 5 UNIT') return { name: 'WC 5 Unit (Dekat Masjid / Kelas X)', gender: 'PUTRA', locationNote: 'Area Masjid & Kelas X' };
+      if (up === 'WC 5') return { name: 'WC 5 (Dekat Gerbang & Kasek)', gender: 'GURU', locationNote: 'Area R. Kepsek & Wakasek' };
+      if (up === 'WC 2 UNIT' && r1 === 27) return { name: 'WC 2 Unit (Dekat Kelas 10-A / UKS)', gender: 'PUTRA', locationNote: 'Area UKS & Kelas X' };
+      if (up === 'WC 2 UNIT' && r1 === 35 && c1 === 50) return { name: 'WC 2 Unit (Gedung C - Putri)', gender: 'PUTRI', locationNote: 'Gedung C / Lab IPA' };
+      if (up === 'WC 2 UNIT' && r1 === 35 && c1 === 20) return { name: 'WC 2 Unit (Dekat R. TU - Putra)', gender: 'PUTRA', locationNote: 'Dekat Ruang TU & Aula' };
+      if (up === 'WC 2' && r1 === 36) return { name: 'WC 2 (Dekat Kelas / Lapang)', gender: 'PUTRI', locationNote: 'Area Tengah / Kelas' };
+      if (up === 'WC 2' && r1 === 38) return { name: 'WC 2 (Dekat Ruang Guru)', gender: 'GURU', locationNote: 'Area Ruang Guru' };
+      if (up === 'WC' && r1 === 11) return { name: 'WC Al Muchtar / Lab IPA', gender: 'PUTRI', locationNote: 'Area Lab IPA' };
+      if (up === 'WC' && c1 === 12) return { name: 'WC Belakang Koperasi', gender: 'PUTRA', locationNote: 'Belakang Koperasi' };
+      if (up === 'WC' && c1 === 14) return { name: 'WC Eks Kantin', gender: 'PUTRI', locationNote: 'Area Eks Kantin' };
+      if (up === 'WC' && r1 === 54) return { name: 'WC Kurikulum / Pimpinan', gender: 'GURU', locationNote: 'Dekat R. Wakasek' };
+      return {
+        name: `${zone.name} (${idx % 2 === 0 ? 'Putra' : 'Putri'})`,
+        gender: idx % 2 === 0 ? 'PUTRA' : 'PUTRI',
+        locationNote: 'Area Sekolah'
+      };
+    }
+
+    function mirrorToiletDataToWorkSchedule() {
+      if (!appState.workSchedule || typeof appState.workSchedule !== 'object') {
+        appState.workSchedule = { defaultStart: '06:30:00', defaultEnd: '15:00:00', toleranceMinutes: 15, staffShifts: {} };
+      }
+      appState.workSchedule.toiletUnits = appState.toiletUnits;
+      appState.workSchedule.toiletSchedules = appState.toiletSchedules;
+    }
+
+    function ensureToiletDataInitialized() {
+      // Ambil dari top-level (v10.2) atau mirror workSchedule (v10.1)
+      if ((!Array.isArray(appState.toiletUnits) || appState.toiletUnits.length === 0) &&
+          appState.workSchedule && Array.isArray(appState.workSchedule.toiletUnits) && appState.workSchedule.toiletUnits.length > 0) {
+        appState.toiletUnits = JSON.parse(JSON.stringify(appState.workSchedule.toiletUnits));
+      }
+      if ((!appState.toiletSchedules || Object.keys(appState.toiletSchedules).length === 0) &&
+          appState.workSchedule && appState.workSchedule.toiletSchedules && Object.keys(appState.workSchedule.toiletSchedules).length > 0) {
+        appState.toiletSchedules = JSON.parse(JSON.stringify(appState.workSchedule.toiletSchedules));
+      }
+
+      if (!Array.isArray(appState.toiletUnits) || appState.toiletUnits.length === 0) {
+        const wcZones = (appState.zones || []).filter(isToiletZone);
+        appState.toiletUnits = wcZones.map((z, idx) => {
+          const meta = inferDefaultToiletUnitMeta(z, idx);
+          return {
+            id: `tu_${z.id}`,
+            zoneId: z.id,
+            name: meta.name,
+            gender: meta.gender,
+            locationNote: meta.locationNote,
+            defaultStaffId: z.staffId || '',
+            active: true
+          };
+        });
+      }
+
+      if (!appState.toiletSchedules || typeof appState.toiletSchedules !== 'object') {
+        appState.toiletSchedules = {};
+      }
+
+      (appState.toiletUnits || []).forEach(u => {
+        const z = (appState.zones || []).find(item => item.id === u.zoneId);
+        const fallbackStaff = u.defaultStaffId || z?.staffId || (appState.staff[0]?.id || '');
+        if (!appState.toiletSchedules[u.id]) {
+          appState.toiletSchedules[u.id] = {};
+        }
+        TOILET_DAYS.forEach(day => {
+          if (!appState.toiletSchedules[u.id][day]) {
+            appState.toiletSchedules[u.id][day] = { pagi: fallbackStaff, siang: fallbackStaff };
+          }
+        });
+      });
+
+      mirrorToiletDataToWorkSchedule();
+    }
+
+    function getToiletUnitsForZone(zoneId) {
+      ensureToiletDataInitialized();
+      return (appState.toiletUnits || []).filter(u => String(u.zoneId) === String(zoneId));
+    }
+
+    function inferLocationTypeForZone(zone) {
+      if (!zone) return 'Sarpras Lainnya';
+      const up = String(zone.name || '').toUpperCase().trim();
+      if (isToiletZone(zone)) {
+        const units = getToiletUnitsForZone(zone.id);
+        if (units.length > 0) {
+          const g = units[0].gender;
+          if (g === 'PUTRA') return 'Toilet Putra';
+          if (g === 'PUTRI') return 'Toilet Putri';
+          return 'Toilet Guru/Umum';
+        }
+        return 'Toilet Putra';
+      }
+      if (/^(10|11|12)[\s\-]?[A-L]\b|KELAS/i.test(up)) return 'Ruang Kelas';
+      return 'Sarpras Lainnya';
+    }
+
+    function onIssueZoneSelectionChange() {
+      const sel = document.getElementById('issue-zone-select');
+      const zoneName = sel?.options[sel.selectedIndex]?.text || '-';
+      document.getElementById('issue-modal-zone-name').textContent = zoneName;
+      const z = (appState.zones || []).find(item => String(item.id) === String(sel?.value));
+      const locSel = document.getElementById('issue-location-type');
+      if (locSel && z) {
+        locSel.value = inferLocationTypeForZone(z);
+      }
+      const catSel = document.getElementById('issue-category-select');
+      if (catSel && z) {
+        if (isToiletZone(z)) catSel.value = 'Sanitasi & Air';
+        else if (/^(10|11|12)[\s\-]?[A-L]\b|KELAS/i.test(String(z.name || ''))) catSel.value = 'Meubelair & Fasilitas Kelas';
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // INTEGRASI CEKLIS TOILET DI MODAL CLEAN-REPORT (HP PETUGAS & DESKTOP)
+    // -------------------------------------------------------------------------
+    function populateCleanModalToiletChecklist(zone) {
+      const box = document.getElementById('clean-toilet-checklist-box');
+      if (!box) return;
+      if (!isToiletZone(zone)) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.classList.remove('hidden');
+
+      const nowH = parseInt(getCurrentTimeHM().split(':')[0] || '8', 10);
+      const shiftSel = document.getElementById('clean-toilet-shift');
+      if (shiftSel) shiftSel.value = nowH < 12 ? 'PAGI' : 'SIANG';
+
+      const units = getToiletUnitsForZone(zone.id);
+      const unitWrap = document.getElementById('clean-toilet-unit-picker-wrap');
+      const unitSel = document.getElementById('clean-toilet-unit-select');
+      if (unitWrap && unitSel) {
+        if (units.length > 1) {
+          unitWrap.classList.remove('hidden');
+          unitSel.innerHTML = units.map(u => `<option value="${u.id}">[${u.gender}] ${escapeHtml(u.name)}</option>`).join('');
+        } else {
+          unitWrap.classList.add('hidden');
+          unitSel.innerHTML = units.length === 1
+            ? `<option value="${units[0].id}">[${units[0].gender}] ${escapeHtml(units[0].name)}</option>`
+            : '';
+        }
+      }
+
+      const grid = document.getElementById('clean-toilet-indicators-grid');
+      if (grid) {
+        grid.innerHTML = TOILET_INDICATORS.map(ind => `
+          <div class="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-teal-200">
+            <span class="font-bold text-slate-700 text-[11px]">${escapeHtml(ind.label)}</span>
+            <select id="clean-ind-${ind.key}" class="px-2 py-0.5 rounded-md border border-slate-300 bg-white font-extrabold text-[11px]">
+              <option value="BERSIH" selected>✓ Bersih</option>
+              <option value="CUKUP">~ Cukup</option>
+              <option value="KOTOR">✗ Kotor</option>
+              <option value="RUSAK">! Rusak</option>
+            </select>
+          </div>
+        `).join('');
+      }
+    }
+
+    function collectCleanModalToiletChecklist(zone) {
+      if (!isToiletZone(zone)) return null;
+      const units = getToiletUnitsForZone(zone.id);
+      const pickedId = document.getElementById('clean-toilet-unit-select')?.value || units[0]?.id || `tu_${zone.id}`;
+      const unit = (appState.toiletUnits || []).find(u => String(u.id) === String(pickedId)) || units[0];
+      const shift = document.getElementById('clean-toilet-shift')?.value || 'PAGI';
+      const checklist = {};
+      TOILET_INDICATORS.forEach(ind => {
+        checklist[ind.key] = document.getElementById(`clean-ind-${ind.key}`)?.value || 'BERSIH';
+      });
+      return {
+        isToiletCheck: true,
+        toiletUnitId: unit?.id || pickedId,
+        toiletUnitName: unit?.name || zone.name,
+        toiletGender: unit?.gender || 'UMUM',
+        shift,
+        toiletChecklist: checklist
+      };
+    }
+
+    function openIssueFromCleanModal() {
+      const zid = uiState.activeCleanZoneId || '';
+      closeCleanReportModal();
+      openIssueReportModal(zid);
+    }
+
+    // -------------------------------------------------------------------------
+    // NAVIGASI SUB-TAB & RENDER UTAMA TAB TOILET & KERUSAKAN
+    // -------------------------------------------------------------------------
+    function openToiletModuleSubTab(subTab) {
+      uiState.toiletSubTab = subTab || 'jadwal';
+      switchMainTab('toilet');
+    }
+
+    function switchToiletSubTab(sub) {
+      uiState.toiletSubTab = sub;
+      ['jadwal', 'kontrol', 'kerusakan'].forEach(k => {
+        document.getElementById(`toilet-subview-${k}`)?.classList.toggle('hidden', k !== sub);
+        const btn = document.getElementById(`toilet-subbtn-${k}`);
+        if (btn) {
+          btn.className = k === sub
+            ? 'px-4 py-2 rounded-xl font-extrabold bg-teal-600 text-white shadow-2xs transition'
+            : 'px-4 py-2 rounded-xl font-bold text-slate-600 hover:bg-slate-100 transition';
+        }
+      });
+      if (sub === 'jadwal') renderToiletScheduleSubTab();
+      if (sub === 'kontrol') renderToiletControlSubTab();
+      if (sub === 'kerusakan') renderDamageBookSubTab();
+    }
+
+    function renderToiletModuleView() {
+      ensureToiletDataInitialized();
+      const canEdit = isSarprasAdminRole();
+      ['btn-toilet-quick-check', 'btn-toggle-toilet-unit-mgr', 'btn-autofill-toilet-sched', 'btn-toilet-ctrl-add'].forEach(id => {
+        document.getElementById(id)?.classList.toggle('hidden', !canEdit);
+      });
+
+      // Set default bulan/tahun pada filter kontrol jika belum diset
+      const todayIso = getTodayISO();
+      const [yr, mo] = todayIso.split('-');
+      const mSel = document.getElementById('toilet-ctrl-month-filter');
+      const yIn = document.getElementById('toilet-ctrl-year-filter');
+      if (mSel && !mSel.dataset.inited) {
+        mSel.value = mo || '01';
+        mSel.dataset.inited = '1';
+      }
+      if (yIn && !yIn.dataset.inited) {
+        yIn.value = yr || '2026';
+        yIn.dataset.inited = '1';
+      }
+
+      switchToiletSubTab(uiState.toiletSubTab || 'jadwal');
+    }
+
+    // -------------------------------------------------------------------------
+    // SUB-TAB 1: JADWAL PIKET TOILET & KELOLA UNIT PUTRA/PUTRI
+    // -------------------------------------------------------------------------
+    function toggleToiletUnitManager() {
+      const panel = document.getElementById('toilet-unit-manager-panel');
+      if (!panel) return;
+      panel.classList.toggle('hidden');
+      if (!panel.classList.contains('hidden')) {
+        renderToiletUnitsConfigTable();
+      }
+    }
+
+    function renderToiletUnitsConfigTable() {
+      const tbody = document.getElementById('toilet-units-config-tbody');
+      if (!tbody) return;
+      ensureToiletDataInitialized();
+      const wcZones = (appState.zones || []).filter(isToiletZone);
+      tbody.innerHTML = (appState.toiletUnits || []).map(u => `
+        <tr>
+          <td class="py-1.5 px-2">
+            <input type="text" value="${escapeHtml(u.name)}" onchange="updateToiletUnitField('${escapeJsAttr(u.id)}', 'name', this.value)" class="w-full px-2 py-1 rounded-lg border border-slate-300 font-bold" />
+          </td>
+          <td class="py-1.5 px-2">
+            <select onchange="updateToiletUnitField('${escapeJsAttr(u.id)}', 'gender', this.value)" class="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-bold">
+              <option value="PUTRA" ${u.gender === 'PUTRA' ? 'selected' : ''}>🚹 Putra</option>
+              <option value="PUTRI" ${u.gender === 'PUTRI' ? 'selected' : ''}>🚺 Putri</option>
+              <option value="GURU" ${u.gender === 'GURU' ? 'selected' : ''}>👔 Guru/Pimpinan</option>
+              <option value="UMUM" ${u.gender === 'UMUM' ? 'selected' : ''}>🚻 Umum</option>
+            </select>
+          </td>
+          <td class="py-1.5 px-2">
+            <input type="text" value="${escapeHtml(u.locationNote || '')}" onchange="updateToiletUnitField('${escapeJsAttr(u.id)}', 'locationNote', this.value)" class="w-full px-2 py-1 rounded-lg border border-slate-300" />
+          </td>
+          <td class="py-1.5 px-2">
+            <select onchange="updateToiletUnitField('${escapeJsAttr(u.id)}', 'zoneId', this.value)" class="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white">
+              <option value="">-- Tanpa Tautan Denah --</option>
+              ${wcZones.map(z => `<option value="${z.id}" ${String(u.zoneId) === String(z.id) ? 'selected' : ''}>${escapeHtml(z.name)}</option>`).join('')}
+            </select>
+          </td>
+          <td class="py-1.5 px-2">
+            <select onchange="updateToiletUnitField('${escapeJsAttr(u.id)}', 'defaultStaffId', this.value)" class="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-bold">
+              <option value="">-- Pilih Petugas --</option>
+              ${(appState.staff || []).map(st => `<option value="${st.id}" ${String(u.defaultStaffId) === String(st.id) ? 'selected' : ''}>${escapeHtml(st.name)}</option>`).join('')}
+            </select>
+          </td>
+          <td class="py-1.5 px-2 text-right">
+            <button type="button" onclick="deleteToiletUnit('${escapeJsAttr(u.id)}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold border border-rose-200" title="Hapus Unit">🗑️</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function updateToiletUnitField(unitId, field, value) {
+      const u = (appState.toiletUnits || []).find(item => String(item.id) === String(unitId));
+      if (!u) return;
+      u[field] = String(value || '').trim();
+      mirrorToiletDataToWorkSchedule();
+      saveState();
+      renderToiletScheduleSubTab();
+      showToast('✅ Pengaturan unit toilet diperbarui.');
+    }
+
+    function addCustomToiletUnit() {
+      if (!isSarprasAdminRole()) return;
+      const wcZones = (appState.zones || []).filter(isToiletZone);
+      const newId = 'tu_custom_' + Date.now();
+      const firstStaff = appState.staff[0]?.id || '';
+      const newUnit = {
+        id: newId,
+        zoneId: wcZones[0]?.id || '',
+        name: 'Toilet Baru (Putri)',
+        gender: 'PUTRI',
+        locationNote: 'Gedung Sekolah',
+        defaultStaffId: firstStaff,
+        active: true
+      };
+      appState.toiletUnits.push(newUnit);
+      appState.toiletSchedules[newId] = {};
+      TOILET_DAYS.forEach(d => {
+        appState.toiletSchedules[newId][d] = { pagi: firstStaff, siang: firstStaff };
+      });
+      mirrorToiletDataToWorkSchedule();
+      saveState();
+      renderToiletUnitsConfigTable();
+      renderToiletScheduleSubTab();
+      showToast('➕ Unit toilet baru ditambahkan.');
+    }
+
+    function deleteToiletUnit(unitId) {
+      if (!isSarprasAdminRole()) return;
+      if (!confirm('Hapus unit toilet ini dari jadwal piket? (Data log historis tetap aman)')) return;
+      appState.toiletUnits = (appState.toiletUnits || []).filter(u => String(u.id) !== String(unitId));
+      delete appState.toiletSchedules[unitId];
+      mirrorToiletDataToWorkSchedule();
+      saveState();
+      renderToiletUnitsConfigTable();
+      renderToiletScheduleSubTab();
+      showToast('🗑️ Unit toilet dihapus dari daftar jadwal.');
+    }
+
+    function autoFillToiletSchedulesFromZones() {
+      if (!isSarprasAdminRole()) return;
+      if (!confirm('Sinkronkan ulang petugas piket Pagi & Siang semua hari mengikuti plotting petugas utama masing-masing unit/zona denah?')) return;
+      ensureToiletDataInitialized();
+      (appState.toiletUnits || []).forEach(u => {
+        const z = (appState.zones || []).find(item => String(item.id) === String(u.zoneId));
+        const stId = u.defaultStaffId || z?.staffId || (appState.staff[0]?.id || '');
+        u.defaultStaffId = stId;
+        appState.toiletSchedules[u.id] = {};
+        TOILET_DAYS.forEach(d => {
+          appState.toiletSchedules[u.id][d] = { pagi: stId, siang: stId };
+        });
+      });
+      mirrorToiletDataToWorkSchedule();
+      saveState();
+      renderToiletScheduleSubTab();
+      showToast('🔄 Jadwal piket toilet berhasil disinkronkan dari plotting denah!');
+    }
+
+    function getShortStaffName(staffId) {
+      const st = getStaffById(staffId);
+      if (!st) return '-';
+      return st.name.replace(/^(Bapak|Ibu)\s+/i, m => m.toLowerCase().startsWith('bapak') ? 'Bp. ' : 'Ibu ');
+    }
+
+    function renderToiletScheduleSubTab() {
+      ensureToiletDataInitialized();
+      const tbody = document.getElementById('toilet-schedule-tbody');
+      if (!tbody) return;
+      const gFilter = document.getElementById('toilet-sched-gender-filter')?.value || 'ALL';
+      const units = (appState.toiletUnits || []).filter(u => gFilter === 'ALL' || u.gender === gFilter);
+      const canEdit = isSarprasAdminRole();
+
+      if (units.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-400">Belum ada unit toilet untuk kategori ini.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = units.map(u => {
+        const gm = TOILET_GENDER_BADGE[u.gender] || TOILET_GENDER_BADGE.UMUM;
+        const sched = (appState.toiletSchedules || {})[u.id] || {};
+        return `
+          <tr class="hover:bg-slate-50/80">
+            <td class="py-2.5 px-3">
+              <div class="font-extrabold text-slate-900">${escapeHtml(u.name)}</div>
+              <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-extrabold ${gm.cls}">${gm.icon} ${gm.label}</span>
+                ${u.locationNote ? `<span class="text-[10px] text-slate-500">${escapeHtml(u.locationNote)}</span>` : ''}
+              </div>
+            </td>
+            ${TOILET_DAYS.map(day => {
+              const slot = sched[day] || {};
+              const pagiName = getShortStaffName(slot.pagi);
+              const siangName = getShortStaffName(slot.siang);
+              const same = slot.pagi && slot.pagi === slot.siang;
+              return `
+                <td class="py-2 px-2 text-center align-middle">
+                  ${same
+                    ? `<div class="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 font-bold text-emerald-950 text-[11px]">${escapeHtml(pagiName)}</div><div class="text-[9px] text-slate-400 mt-0.5">Pagi & Siang</div>`
+                    : `<div class="space-y-1">
+                         <div class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-bold text-sky-900">🌅 ${escapeHtml(pagiName)}</div>
+                         <div class="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-900">☀️ ${escapeHtml(siangName)}</div>
+                       </div>`
+                  }
+                </td>
+              `;
+            }).join('')}
+            <td class="py-2 px-2.5 text-center no-print">
+              ${canEdit
+                ? `<button type="button" onclick="openToiletScheduleEditModal('${escapeJsAttr(u.id)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-[10px]">✏️ Atur</button>`
+                : `<span class="text-[10px] text-slate-400">Lihat</span>`}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openToiletScheduleEditModal(unitId) {
+      if (!isSarprasAdminRole()) return;
+      ensureToiletDataInitialized();
+      const u = (appState.toiletUnits || []).find(item => String(item.id) === String(unitId));
+      if (!u) return;
+      document.getElementById('tse-unit-id').value = u.id;
+      const gm = TOILET_GENDER_BADGE[u.gender] || TOILET_GENDER_BADGE.UMUM;
+      document.getElementById('tse-unit-subtitle').textContent = `${u.name} • ${gm.label}`;
+
+      const staffOpts = `<option value="">-- Kosong --</option>` +
+        (appState.staff || []).map(st => `<option value="${st.id}">${escapeHtml(st.name)}</option>`).join('');
+      const quickSel = document.getElementById('tse-quick-staff');
+      if (quickSel) {
+        quickSel.innerHTML = staffOpts;
+        quickSel.value = u.defaultStaffId || '';
+      }
+
+      const sched = (appState.toiletSchedules || {})[u.id] || {};
+      document.getElementById('tse-days-rows').innerHTML = TOILET_DAYS.map(day => {
+        const slot = sched[day] || {};
+        return `
+          <div class="grid grid-cols-12 items-center gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="col-span-3 font-extrabold text-slate-800">${day}</div>
+            <div class="col-span-4">
+              <div class="text-[9px] font-bold text-sky-700 mb-0.5">🌅 Sesi Pagi</div>
+              <select id="tse-day-${day}-pagi" class="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-bold text-[11px]">${staffOpts}</select>
+            </div>
+            <div class="col-span-5">
+              <div class="text-[9px] font-bold text-amber-700 mb-0.5">☀️ Sesi Siang</div>
+              <select id="tse-day-${day}-siang" class="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-bold text-[11px]">${staffOpts}</select>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      TOILET_DAYS.forEach(day => {
+        const slot = sched[day] || {};
+        const pSel = document.getElementById(`tse-day-${day}-pagi`);
+        const sSel = document.getElementById(`tse-day-${day}-siang`);
+        if (pSel) pSel.value = slot.pagi || '';
+        if (sSel) sSel.value = slot.siang || '';
+      });
+
+      document.getElementById('toilet-schedule-edit-modal').classList.remove('hidden');
+    }
+
+    function closeToiletScheduleEditModal() {
+      document.getElementById('toilet-schedule-edit-modal').classList.add('hidden');
+    }
+
+    function applyQuickStaffToToiletScheduleModal() {
+      const stId = document.getElementById('tse-quick-staff')?.value || '';
+      TOILET_DAYS.forEach(day => {
+        const pSel = document.getElementById(`tse-day-${day}-pagi`);
+        const sSel = document.getElementById(`tse-day-${day}-siang`);
+        if (pSel) pSel.value = stId;
+        if (sSel) sSel.value = stId;
+      });
+    }
+
+    function saveToiletScheduleEditModal() {
+      const unitId = document.getElementById('tse-unit-id')?.value;
+      if (!unitId) return;
+      if (!appState.toiletSchedules) appState.toiletSchedules = {};
+      appState.toiletSchedules[unitId] = {};
+      TOILET_DAYS.forEach(day => {
+        appState.toiletSchedules[unitId][day] = {
+          pagi: document.getElementById(`tse-day-${day}-pagi`)?.value || '',
+          siang: document.getElementById(`tse-day-${day}-siang`)?.value || ''
+        };
+      });
+      mirrorToiletDataToWorkSchedule();
+      saveState();
+      closeToiletScheduleEditModal();
+      renderToiletScheduleSubTab();
+      showToast('📅 Jadwal piket unit toilet berhasil disimpan!');
+    }
+
+    // -------------------------------------------------------------------------
+    // SUB-TAB 2: LEMBAR KONTROL KEBERSIHAN TOILET HARIAN (TERISI)
+    // -------------------------------------------------------------------------
+    function getToiletLogsForUnitMonth(unit, yearStr, monthStr, shiftFilter = 'ALL') {
+      const prefix = `${yearStr}-${monthStr}-`;
+      return (appState.cleaningLogs || []).filter(log => {
+        const d = normalizeISODate(log.date || log.dateTime || '');
+        if (!d.startsWith(prefix)) return false;
+        const unitMatch = (log.toiletUnitId && String(log.toiletUnitId) === String(unit.id)) ||
+                          (!log.toiletUnitId && unit.zoneId && String(log.zoneId) === String(unit.zoneId));
+        if (!unitMatch) return false;
+        const logShift = log.shift || (parseInt(String(log.time || '08:00').split(':')[0] || '8', 10) < 12 ? 'PAGI' : 'SIANG');
+        if (shiftFilter !== 'ALL' && logShift !== shiftFilter) return false;
+        return true;
+      });
+    }
+
+    function getDaysInMonth(yearNum, monthNum) {
+      return new Date(yearNum, monthNum, 0).getDate();
+    }
+
+    function getIndonesianDayNameFromIso(isoDate) {
+      const dt = parseSafeWibNoonDate(isoDate);
+      if (!dt) return '';
+      const names = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+      return names[dt.getDay()] || '';
+    }
+
+    function renderToiletControlSubTab() {
+      ensureToiletDataInitialized();
+      const unitSel = document.getElementById('toilet-ctrl-unit-filter');
+      const prevUnit = unitSel?.value || '';
+      if (unitSel) {
+        unitSel.innerHTML = (appState.toiletUnits || []).map(u => {
+          const gm = TOILET_GENDER_BADGE[u.gender] || TOILET_GENDER_BADGE.UMUM;
+          return `<option value="${u.id}">${gm.icon} [${u.gender}] ${escapeHtml(u.name)}</option>`;
+        }).join('');
+        if (prevUnit && (appState.toiletUnits || []).some(u => String(u.id) === String(prevUnit))) {
+          unitSel.value = prevUnit;
+        }
+      }
+
+      const selectedUnitId = unitSel?.value || appState.toiletUnits?.[0]?.id;
+      const unit = (appState.toiletUnits || []).find(u => String(u.id) === String(selectedUnitId));
+      const monthStr = document.getElementById('toilet-ctrl-month-filter')?.value || getTodayISO().slice(5, 7);
+      const yearStr = String(document.getElementById('toilet-ctrl-year-filter')?.value || getTodayISO().slice(0, 4)).trim();
+      const shiftFilter = document.getElementById('toilet-ctrl-shift-filter')?.value || 'ALL';
+
+      const tbody = document.getElementById('toilet-control-tbody');
+      const kpiStrip = document.getElementById('toilet-ctrl-kpi-strip');
+      if (!tbody || !unit) return;
+
+      const logs = getToiletLogsForUnitMonth(unit, yearStr, monthStr, shiftFilter);
+      const daysCount = getDaysInMonth(Number(yearStr) || 2026, Number(monthStr) || 1);
+      const canEdit = isSarprasAdminRole();
+
+      // Hitung KPI ringkas
+      const filledDates = new Set(logs.map(l => normalizeISODate(l.date || l.dateTime)));
+      let totalIndChecks = 0, cleanIndChecks = 0, issueIndChecks = 0;
+      logs.forEach(l => {
+        const chk = l.toiletChecklist || {};
+        TOILET_INDICATORS.forEach(ind => {
+          const val = chk[ind.key] || 'BERSIH';
+          totalIndChecks++;
+          if (val === 'BERSIH') cleanIndChecks++;
+          if (val === 'KOTOR' || val === 'RUSAK') issueIndChecks++;
+        });
+      });
+      const cleanPct = totalIndChecks > 0 ? Math.round((cleanIndChecks / totalIndChecks) * 100) : 0;
+
+      if (kpiStrip) {
+        kpiStrip.innerHTML = `
+          <div class="p-3 rounded-xl bg-teal-50 border border-teal-200">
+            <div class="text-[10px] font-bold text-teal-700">Hari Terisi Bulan Ini</div>
+            <div class="text-lg font-black text-teal-950">${filledDates.size} <span class="text-xs font-semibold text-teal-700">/ ${daysCount} hari</span></div>
+          </div>
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+            <div class="text-[10px] font-bold text-emerald-700">Total Sesi Ceklis</div>
+            <div class="text-lg font-black text-emerald-950">${logs.length} <span class="text-xs font-semibold text-emerald-700">catatan</span></div>
+          </div>
+          <div class="p-3 rounded-xl bg-sky-50 border border-sky-200">
+            <div class="text-[10px] font-bold text-sky-700">Indeks Kebersihan (✓)</div>
+            <div class="text-lg font-black text-sky-950">${cleanPct}%</div>
+          </div>
+          <div class="p-3 rounded-xl ${issueIndChecks > 0 ? 'bg-rose-50 border-rose-200' : 'bg-slate-50 border-slate-200'} border">
+            <div class="text-[10px] font-bold ${issueIndChecks > 0 ? 'text-rose-700' : 'text-slate-600'}">Temuan Kotor / Rusak</div>
+            <div class="text-lg font-black ${issueIndChecks > 0 ? 'text-rose-900' : 'text-slate-900'}">${issueIndChecks} <span class="text-xs font-semibold">item</span></div>
+          </div>
+        `;
+      }
+
+      const rowsHtml = [];
+      for (let d = 1; d <= daysCount; d++) {
+        const dd = String(d).padStart(2, '0');
+        const iso = `${yearStr}-${monthStr}-${dd}`;
+        const dayName = getIndonesianDayNameFromIso(iso);
+        const isSunday = dayName === 'Minggu';
+        const dayLogs = logs.filter(l => normalizeISODate(l.date || l.dateTime) === iso);
+
+        if (dayLogs.length === 0) {
+          rowsHtml.push(`
+            <tr class="${isSunday ? 'bg-slate-50/90 text-slate-400' : 'hover:bg-slate-50/70'}">
+              <td class="py-1.5 px-2 text-center font-bold">${dd}<div class="text-[9px] font-normal">${dayName.slice(0, 3)}</div></td>
+              <td class="py-1.5 px-2 text-center text-slate-400">-</td>
+              ${TOILET_INDICATORS.map(() => `<td class="py-1.5 px-1.5 text-center text-slate-300">·</td>`).join('')}
+              <td class="py-1.5 px-2.5 text-[11px] text-slate-400">${isSunday ? 'Hari Libur' : 'Belum diisi'}</td>
+              <td class="py-1.5 px-2.5 text-slate-300">-</td>
+              <td class="py-1.5 px-2 text-center no-print">
+                ${canEdit ? `<button type="button" onclick="openAdminToiletCheckModal('${escapeJsAttr(unit.id)}', '${iso}', 'PAGI')" class="px-2 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-[10px]">+ Isi</button>` : '-'}
+              </td>
+            </tr>
+          `);
+        } else {
+          dayLogs.forEach((l, idx) => {
+            const logShift = l.shift || (parseInt(String(l.time || '08:00').split(':')[0] || '8', 10) < 12 ? 'PAGI' : 'SIANG');
+            const chk = l.toiletChecklist || {};
+            const hasExplicitChecklist = !!l.toiletChecklist;
+            rowsHtml.push(`
+              <tr class="bg-emerald-50/20 hover:bg-emerald-50/50">
+                <td class="py-1.5 px-2 text-center font-extrabold text-slate-900">${idx === 0 ? `${dd}<div class="text-[9px] font-normal text-slate-500">${dayName.slice(0, 3)}</div>` : ''}</td>
+                <td class="py-1.5 px-2 text-center">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold ${logShift === 'PAGI' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}">${logShift}</span>
+                </td>
+                ${TOILET_INDICATORS.map(ind => {
+                  const val = chk[ind.key] || 'BERSIH';
+                  const m = TOILET_STATUS_META[val] || TOILET_STATUS_META.BERSIH;
+                  return `<td class="py-1.5 px-1.5 text-center"><span title="${m.label}${hasExplicitChecklist ? '' : ' (dari laporan kebersihan umum)'}" class="inline-flex items-center justify-center w-6 h-6 rounded-md border font-black text-xs ${m.cls}">${m.symbol}</span></td>`;
+                }).join('')}
+                <td class="py-1.5 px-2.5">
+                  <div class="font-bold text-slate-900">${escapeHtml(l.staffName || '-')}</div>
+                  <div class="text-[10px] text-slate-500">${escapeHtml(l.time || '-')} WIB${l.isBadal ? ' • <span class="text-amber-700 font-bold">Badal</span>' : ''}</div>
+                </td>
+                <td class="py-1.5 px-2.5">
+                  <div class="text-[11px] text-slate-700">${escapeHtml(l.note || (hasExplicitChecklist ? '-' : 'Laporan bersih mobile'))}</div>
+                  ${(l.beforePhoto || l.afterPhoto) ? `
+                    <div class="flex gap-1 mt-1">
+                      ${l.beforePhoto ? `<img src="${escapeHtml(l.beforePhoto)}" onclick="openPhotoLightbox('${escapeJsAttr(l.beforePhoto)}','${escapeJsAttr(unit.name)} (Sebelum)','${escapeJsAttr(l.staffName)}')" class="w-8 h-8 rounded object-cover border cursor-pointer" />` : ''}
+                      ${l.afterPhoto ? `<img src="${escapeHtml(l.afterPhoto)}" onclick="openPhotoLightbox('${escapeJsAttr(l.afterPhoto)}','${escapeJsAttr(unit.name)} (Sesudah)','${escapeJsAttr(l.staffName)}')" class="w-8 h-8 rounded object-cover border cursor-pointer" />` : ''}
+                    </div>
+                  ` : ''}
+                </td>
+                <td class="py-1.5 px-2 text-center no-print">
+                  ${canEdit ? `<button type="button" onclick="openAdminToiletCheckModal('${escapeJsAttr(unit.id)}', '${iso}', '${logShift}', '${escapeJsAttr(l.id)}')" class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold text-[10px]">✏️ Edit</button>` : '-'}
+                </td>
+              </tr>
+            `);
+          });
+        }
+      }
+      tbody.innerHTML = rowsHtml.join('');
+    }
+
+    // Modal Admin Input/Edit Ceklis Toilet
+    function openAdminToiletCheckModal(unitId = '', dateIso = '', shift = '', editLogId = '') {
+      if (!isSarprasAdminRole()) {
+        showToast('Hanya Waka Sarana / Staff Sarpras yang dapat mengisi verifikasi admin.', 'warning');
+        return;
+      }
+      ensureToiletDataInitialized();
+      const unitSel = document.getElementById('atc-unit-select');
+      const staffSel = document.getElementById('atc-staff-select');
+      if (unitSel) {
+        unitSel.innerHTML = (appState.toiletUnits || []).map(u => `<option value="${u.id}">[${u.gender}] ${escapeHtml(u.name)}</option>`).join('');
+      }
+      if (staffSel) {
+        staffSel.innerHTML = (appState.staff || []).map(st => `<option value="${st.id}">${escapeHtml(st.name)}</option>`).join('');
+      }
+
+      const defaultUnitId = unitId || document.getElementById('toilet-ctrl-unit-filter')?.value || appState.toiletUnits?.[0]?.id || '';
+      const defaultDate = dateIso || getTodayISO();
+      const nowH = parseInt(getCurrentTimeHM().split(':')[0] || '8', 10);
+      const defaultShift = shift || (nowH < 12 ? 'PAGI' : 'SIANG');
+
+      document.getElementById('atc-edit-log-id').value = editLogId || '';
+      if (unitSel && defaultUnitId) unitSel.value = defaultUnitId;
+      document.getElementById('atc-date-input').value = defaultDate;
+      document.getElementById('atc-shift-select').value = defaultShift;
+
+      const existing = editLogId ? (appState.cleaningLogs || []).find(l => String(l.id) === String(editLogId)) : null;
+
+      document.getElementById('atc-indicators-grid').innerHTML = TOILET_INDICATORS.map(ind => {
+        const curVal = existing?.toiletChecklist?.[ind.key] || 'BERSIH';
+        return `
+          <div class="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+            <span class="font-bold text-slate-700 text-[11px]">${escapeHtml(ind.label)}</span>
+            <select id="atc-ind-${ind.key}" class="px-2 py-0.5 rounded-md border border-slate-300 bg-white font-extrabold text-[11px]">
+              <option value="BERSIH" ${curVal === 'BERSIH' ? 'selected' : ''}>✓ Bersih</option>
+              <option value="CUKUP" ${curVal === 'CUKUP' ? 'selected' : ''}>~ Cukup</option>
+              <option value="KOTOR" ${curVal === 'KOTOR' ? 'selected' : ''}>✗ Kotor</option>
+              <option value="RUSAK" ${curVal === 'RUSAK' ? 'selected' : ''}>! Rusak</option>
+            </select>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('atc-note-input').value = existing?.note || '';
+      if (existing?.staffId && staffSel) {
+        staffSel.value = existing.staffId;
+      } else {
+        autoSelectStaffForAdminToiletCheck();
+      }
+
+      document.getElementById('admin-toilet-check-modal').classList.remove('hidden');
+    }
+
+    function closeAdminToiletCheckModal() {
+      document.getElementById('admin-toilet-check-modal').classList.add('hidden');
+    }
+
+    function autoSelectStaffForAdminToiletCheck() {
+      const unitId = document.getElementById('atc-unit-select')?.value;
+      const dateIso = document.getElementById('atc-date-input')?.value || getTodayISO();
+      const shift = (document.getElementById('atc-shift-select')?.value || 'PAGI').toLowerCase();
+      const staffSel = document.getElementById('atc-staff-select');
+      if (!unitId || !staffSel) return;
+      const dayName = getIndonesianDayNameFromIso(dateIso);
+      const schedStaff = appState.toiletSchedules?.[unitId]?.[dayName]?.[shift];
+      const unit = (appState.toiletUnits || []).find(u => String(u.id) === String(unitId));
+      const pick = schedStaff || unit?.defaultStaffId || '';
+      if (pick) staffSel.value = pick;
+    }
+
+    function setAllAdminToiletIndicators(val) {
+      TOILET_INDICATORS.forEach(ind => {
+        const el = document.getElementById(`atc-ind-${ind.key}`);
+        if (el) el.value = val;
+      });
+    }
+
+    function openIssueFromAdminToiletModal() {
+      const unitId = document.getElementById('atc-unit-select')?.value;
+      const unit = (appState.toiletUnits || []).find(u => String(u.id) === String(unitId));
+      closeAdminToiletCheckModal();
+      openIssueReportModal(unit?.zoneId || '');
+    }
+
+    function submitAdminToiletCheck() {
+      const editLogId = document.getElementById('atc-edit-log-id')?.value || '';
+      const unitId = document.getElementById('atc-unit-select')?.value;
+      const dateIso = document.getElementById('atc-date-input')?.value || getTodayISO();
+      const shift = document.getElementById('atc-shift-select')?.value || 'PAGI';
+      const staffId = document.getElementById('atc-staff-select')?.value || '';
+      const note = (document.getElementById('atc-note-input')?.value || '').trim();
+      const unit = (appState.toiletUnits || []).find(u => String(u.id) === String(unitId));
+      if (!unit) return;
+
+      const st = getStaffById(staffId);
+      const z = (appState.zones || []).find(item => String(item.id) === String(unit.zoneId));
+      const checklist = {};
+      TOILET_INDICATORS.forEach(ind => {
+        checklist[ind.key] = document.getElementById(`atc-ind-${ind.key}`)?.value || 'BERSIH';
+      });
+      const nowHM = getCurrentTimeHM();
+
+      let target = editLogId ? (appState.cleaningLogs || []).find(l => String(l.id) === String(editLogId)) : null;
+      if (!target) {
+        // Cek apakah sudah ada entri untuk unit+tanggal+shift yang sama
+        target = (appState.cleaningLogs || []).find(l =>
+          normalizeISODate(l.date || l.dateTime) === dateIso &&
+          String(l.toiletUnitId || '') === String(unit.id) &&
+          String(l.shift || 'PAGI') === String(shift)
+        );
+      }
+
+      if (target) {
+        target.date = dateIso;
+        target.shift = shift;
+        target.staffId = st?.id || target.staffId || '';
+        target.staffName = st?.name || target.staffName || getActiveUserProfileInfo().name;
+        target.toiletUnitId = unit.id;
+        target.toiletUnitName = unit.name;
+        target.toiletGender = unit.gender;
+        target.isToiletCheck = true;
+        target.toiletChecklist = checklist;
+        target.note = note;
+        target.verifiedBy = getActiveUserProfileInfo().name;
+        target._updatedAt = Date.now();
+      } else {
+        appState.cleaningLogs.push({
+          id: 'cl_' + Date.now(),
+          date: dateIso,
+          time: nowHM,
+          dateTime: `${dateIso} ${nowHM}`,
+          zoneId: z?.id || unit.zoneId || '',
+          zoneName: z?.name || unit.name,
+          frequency: 'Harian',
+          staffId: st?.id || '',
+          staffName: st?.name || getActiveUserProfileInfo().name,
+          isBadal: false,
+          note,
+          beforePhoto: '',
+          afterPhoto: '',
+          isToiletCheck: true,
+          toiletUnitId: unit.id,
+          toiletUnitName: unit.name,
+          toiletGender: unit.gender,
+          shift,
+          toiletChecklist: checklist,
+          verifiedBy: getActiveUserProfileInfo().name,
+          _updatedAt: Date.now()
+        });
+      }
+
+      if (z && dateIso === getTodayISO()) {
+        z.lastCleaned = `${dateIso} ${nowHM}`;
+      }
+
+      saveState();
+      closeAdminToiletCheckModal();
+      renderToiletControlSubTab();
+      showToast(`✅ Ceklis kebersihan ${unit.name} (${dateIso} • ${shift}) tersimpan!`);
+    }
+
+    // -------------------------------------------------------------------------
+    // SUB-TAB 3: BUKU LAPORAN KERUSAKAN SARPRAS
+    // -------------------------------------------------------------------------
+    function resetDamageBookFilters() {
+      ['damage-filter-from', 'damage-filter-to', 'damage-filter-search'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      const loc = document.getElementById('damage-filter-loc');
+      if (loc) loc.value = 'ALL';
+      const st = document.getElementById('damage-filter-status');
+      if (st) st.value = 'ALL';
+      renderDamageBookSubTab();
+    }
+
+    function getFilteredDamageIssues(customOpts = null) {
+      const fromD = customOpts ? (customOpts.fromDate || '') : (document.getElementById('damage-filter-from')?.value || '');
+      const toD = customOpts ? (customOpts.toDate || '') : (document.getElementById('damage-filter-to')?.value || '');
+      const locFilter = customOpts ? (customOpts.locationType || 'ALL') : (document.getElementById('damage-filter-loc')?.value || 'ALL');
+      const statusFilter = customOpts ? (customOpts.status || 'ALL') : (document.getElementById('damage-filter-status')?.value || 'ALL');
+      const kw = customOpts ? '' : (document.getElementById('damage-filter-search')?.value || '').trim().toLowerCase();
+
+      return (appState.issues || []).map(iss => {
+        const z = (appState.zones || []).find(item => String(item.id) === String(iss.zoneId));
+        const locType = iss.locationType || inferLocationTypeForZone(z || { name: iss.zoneName });
+        const repDate = normalizeISODate(iss.reportedDate || iss.createdAt || '');
+        const resDate = normalizeISODate(iss.resolvedDate || iss.resolvedAt || '');
+        return { ...iss, _locType: locType, _repDate: repDate, _resDate: resDate };
+      }).filter(iss => {
+        if (fromD && iss._repDate && iss._repDate < fromD) return false;
+        if (toD && iss._repDate && iss._repDate > toD) return false;
+        if (locFilter !== 'ALL' && iss._locType !== locFilter) return false;
+        if (statusFilter !== 'ALL' && iss.status !== statusFilter) return false;
+        if (kw) {
+          const hay = `${iss.zoneName} ${iss._locType} ${iss.itemName || ''} ${iss.category} ${iss.desc} ${iss.staffName} ${iss.handlerName || ''} ${iss.handlerNote || ''}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      }).sort((a, b) => String(b._repDate || b.createdAt || '').localeCompare(String(a._repDate || a.createdAt || '')));
+    }
+
+    function renderDamageBookSubTab() {
+      const tbody = document.getElementById('damage-book-tbody');
+      const kpiStrip = document.getElementById('damage-book-kpi-strip');
+      if (!tbody) return;
+
+      const list = getFilteredDamageIssues();
+      const waitCnt = list.filter(i => !i.resolved && i.status === 'Menunggu Tindak Lanjut').length;
+      const procCnt = list.filter(i => !i.resolved && i.status === 'Sedang Diproses').length;
+      const doneCnt = list.filter(i => i.resolved || i.status === 'Selesai Ditangani').length;
+      const canEdit = isSarprasAdminRole();
+
+      if (kpiStrip) {
+        kpiStrip.innerHTML = `
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="text-[10px] font-bold text-slate-500">Total Tercatat (Filter)</div>
+            <div class="text-lg font-black text-slate-900">${list.length} <span class="text-xs font-semibold text-slate-500">laporan</span></div>
+          </div>
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200">
+            <div class="text-[10px] font-bold text-rose-700">Menunggu Tindak Lanjut</div>
+            <div class="text-lg font-black text-rose-900">${waitCnt}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+            <div class="text-[10px] font-bold text-amber-700">Sedang Diproses</div>
+            <div class="text-lg font-black text-amber-900">${procCnt}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+            <div class="text-[10px] font-bold text-emerald-700">Selesai Diperbaiki</div>
+            <div class="text-lg font-black text-emerald-900">${doneCnt}</div>
+          </div>
+        `;
+      }
+
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400">Belum ada data pada Buku Laporan Kerusakan sesuai filter yang dipilih.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map((i, idx) => {
+        const urgCls = i.urgency === 'Berat' ? 'bg-rose-600 text-white' : (i.urgency === 'Ringan' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800');
+        const stCls = (i.resolved || i.status === 'Selesai Ditangani')
+          ? 'bg-emerald-100 text-emerald-800'
+          : (i.status === 'Sedang Diproses' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800');
+        return `
+          <tr class="hover:bg-slate-50/80">
+            <td class="py-2.5 px-2.5 text-center font-bold text-slate-500">${idx + 1}</td>
+            <td class="py-2.5 px-2.5 whitespace-nowrap">
+              <div class="font-extrabold text-slate-900">${escapeHtml(i._repDate || '-')}</div>
+              <div class="text-[10px] text-slate-400">${escapeHtml((i.createdAt || '').split(' ')[1] || '')}</div>
+            </td>
+            <td class="py-2.5 px-2.5">
+              <div class="font-extrabold text-slate-900">${escapeHtml(i.zoneName || '-')}</div>
+              <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700">${escapeHtml(i._locType)}</span>
+            </td>
+            <td class="py-2.5 px-2.5 max-w-[260px]">
+              <div class="font-bold text-rose-700 text-[11px]">${escapeHtml(i.category || '-')}${i.itemName ? ` • <span class="text-slate-900">${escapeHtml(i.itemName)}</span>` : ''}</div>
+              <div class="text-slate-700 leading-snug mt-0.5">${escapeHtml(i.desc || '-')}</div>
+            </td>
+            <td class="py-2.5 px-2.5">
+              <div class="font-bold text-slate-800">${escapeHtml(i.staffName || '-')}</div>
+              <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold ${urgCls}">${escapeHtml(i.urgency || 'Sedang')}</span>
+            </td>
+            <td class="py-2.5 px-2.5 text-center">
+              <div class="flex items-center justify-center gap-1">
+                ${i.photo ? `<img src="${escapeHtml(i.photo)}" title="Bukti Kerusakan Awal" onclick="openPhotoLightbox('${escapeJsAttr(i.photo)}','${escapeJsAttr(i.zoneName)} (Awal)','${escapeJsAttr(i.staffName)}')" class="w-10 h-10 object-cover rounded-lg border cursor-pointer" />` : '<span class="text-slate-300">-</span>'}
+                ${i.resolvedPhoto ? `<img src="${escapeHtml(i.resolvedPhoto)}" title="Bukti Selesai Perbaikan" onclick="openPhotoLightbox('${escapeJsAttr(i.resolvedPhoto)}','${escapeJsAttr(i.zoneName)} (Selesai)','${escapeJsAttr(i.handlerName || 'Sarpras')}')" class="w-10 h-10 object-cover rounded-lg border-2 border-emerald-400 cursor-pointer" />` : ''}
+              </div>
+            </td>
+            <td class="py-2.5 px-2.5 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${stCls}">${escapeHtml(i.status)}</span>
+              <div class="text-[10px] mt-1 ${i._resDate ? 'text-emerald-700 font-bold' : 'text-slate-400'}">
+                ${i._resDate ? `Tgl Perbaikan: ${escapeHtml(i._resDate)}` : 'Belum diperbaiki'}
+              </div>
+            </td>
+            <td class="py-2.5 px-2.5 max-w-[220px]">
+              <div class="text-slate-800 font-semibold">${escapeHtml(i.handlerNote || '-')}</div>
+              ${i.handlerName ? `<div class="text-[10px] text-slate-500 mt-0.5">Teknisi/PJ: <strong>${escapeHtml(i.handlerName)}</strong></div>` : ''}
+            </td>
+            <td class="py-2.5 px-2.5 text-center no-print whitespace-nowrap">
+              ${canEdit ? `
+                <button type="button" onclick="openResolveIssueModal('${escapeJsAttr(i.id)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px]">🛠️ Tangani</button>
+                <button type="button" onclick="deleteDamageIssueRecord('${escapeJsAttr(i.id)}')" class="ml-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10px]" title="Hapus">🗑️</button>
+              ` : '<span class="text-[10px] text-slate-400">-</span>'}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function deleteDamageIssueRecord(issueId) {
+      if (!isSarprasAdminRole()) return;
+      if (!confirm('Hapus catatan laporan kerusakan ini dari buku register?')) return;
+      appState.issues = (appState.issues || []).filter(i => String(i.id) !== String(issueId));
+      saveState();
+      renderDamageBookSubTab();
+      if (uiState.activeTab === 'recap') renderRecapView();
+      showToast('🗑️ Catatan kerusakan berhasil dihapus.');
+    }
+
+    // -------------------------------------------------------------------------
+    // MODUL CETAK RESMI (KOP SURAT SMAN 3 KOTA SUKABUMI + TTD PIMPINAN)
+    // -------------------------------------------------------------------------
+    function togglePdfDocTypeOptions() {
+      const t = document.getElementById('pdf-doc-type')?.value || 'BERITA_ACARA';
+      document.getElementById('pdf-extra-toilet-jadwal')?.classList.toggle('hidden', t !== 'JADWAL_PIKET_TOILET');
+      document.getElementById('pdf-extra-toilet-kontrol')?.classList.toggle('hidden', t !== 'KONTROL_TOILET');
+      document.getElementById('pdf-extra-buku-kerusakan')?.classList.toggle('hidden', t !== 'BUKU_KERUSAKAN');
+    }
+
+    function setDynamicPrintOrientation(orientation = 'portrait') {
+      const st = document.getElementById('dynamic-print-page-style');
+      if (!st) return;
+      st.textContent = orientation === 'landscape'
+        ? '@media print { @page { size: A4 landscape; margin: 10mm; } }'
+        : '@media print { @page { size: A4 portrait; margin: 12mm; } }';
+    }
+
+    function buildOfficialKopSuratHTML() {
+      return `
+        <div class="border-b-4 border-double border-slate-900 pb-2.5 text-center space-y-0.5">
+          <div class="text-[11px] font-bold tracking-wide uppercase">PEMERINTAH DAERAH PROVINSI JAWA BARAT</div>
+          <div class="text-[11px] font-bold tracking-wide uppercase">DINAS PENDIDIKAN • CABANG DINAS PENDIDIKAN WILAYAH V</div>
+          <div class="text-base font-black tracking-tight uppercase">SMA NEGERI 3 KOTA SUKABUMI</div>
+          <div class="text-[10px] text-slate-700">Jl. Ciaul Baru No. 21 Kel. Subangjaya Kec. Cikole Kota Sukabumi 43116 • Telp. (0266) 221453</div>
+        </div>
+      `;
+    }
+
+    function buildOfficialSignatureBlockHTML(todayIso) {
+      return `
+        <div class="grid grid-cols-3 gap-4 pt-5 text-center text-[11px] print-avoid-break">
+          <div class="space-y-12">
+            <div>
+              <div>Mengetahui,</div>
+              <div class="font-bold">Kepala SMAN 3 Kota Sukabumi</div>
+            </div>
+            <div>
+              <div class="font-extrabold underline">${escapeHtml(OFFICIAL_LEADERSHIP_2026.kepsekName)}</div>
+              <div>NIP. ${escapeHtml(OFFICIAL_LEADERSHIP_2026.kepsekNip)}</div>
+            </div>
+          </div>
+          <div class="space-y-12">
+            <div>
+              <div>Koordinator Lapangan,</div>
+              <div class="font-bold">Penanggung Jawab Karyawan</div>
+            </div>
+            <div>
+              <div class="font-extrabold underline">${escapeHtml(OFFICIAL_LEADERSHIP_2026.pjName)}</div>
+              <div>NIP. ${escapeHtml(OFFICIAL_LEADERSHIP_2026.pjNip)}</div>
+            </div>
+          </div>
+          <div class="space-y-12">
+            <div>
+              <div>Kota Sukabumi, ${escapeHtml(formatIndonesianDateWithDay(todayIso).split(', ')[1] || todayIso)}</div>
+              <div class="font-bold">Wakasek Bidang Sarana Prasarana</div>
+            </div>
+            <div>
+              <div class="font-extrabold underline">${escapeHtml(appState.wakaProfile?.name || OFFICIAL_LEADERSHIP_2026.wakaName)}</div>
+              <div>NIP. ${escapeHtml(OFFICIAL_LEADERSHIP_2026.wakaNip)}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function triggerOfficialPrintContainer(htmlContent, orientation = 'landscape') {
+      setDynamicPrintOrientation(orientation);
+      document.getElementById('print-map-container')?.classList.add('hidden');
+      document.getElementById('print-petugas-container')?.classList.add('hidden');
+      const box = document.getElementById('print-report-container');
+      if (!box) return;
+      box.innerHTML = htmlContent;
+      box.classList.remove('hidden');
+      setTimeout(() => {
+        window.print();
+        box.classList.add('hidden');
+        setDynamicPrintOrientation('portrait');
+      }, 260);
+    }
+
+    // 1. CETAK JADWAL PIKET KEBERSIHAN TOILET
+    function printToiletScheduleDoc(genderOverride = null, docNumber = '') {
+      ensureToiletDataInitialized();
+      const todayIso = getTodayISO();
+      const yr = todayIso.slice(0, 4);
+      const gFilter = genderOverride || document.getElementById('toilet-sched-gender-filter')?.value || 'ALL';
+      const units = (appState.toiletUnits || []).filter(u => gFilter === 'ALL' || u.gender === gFilter);
+      const catTitle = gFilter === 'ALL' ? 'TOILET PUTRA, PUTRI, GURU & UMUM' : (TOILET_GENDER_BADGE[gFilter]?.label || gFilter).toUpperCase();
+
+      const html = `
+        ${buildOfficialKopSuratHTML()}
+        <div class="text-center pt-1 space-y-0.5">
+          <div class="text-sm font-black underline uppercase tracking-wide">JADWAL PIKET PEMBERSIHAN RUTIN ${escapeHtml(catTitle)}</div>
+          <div class="text-[11px] font-bold">Tahun Pelajaran / Anggaran ${escapeHtml(yr)}${docNumber ? ` • Nomor: ${escapeHtml(docNumber)}` : ''}</div>
+        </div>
+
+        <table class="w-full border-collapse border border-slate-700 text-[10px]">
+          <thead>
+            <tr class="bg-slate-100">
+              <th class="border border-slate-700 p-1.5 text-center w-7">No</th>
+              <th class="border border-slate-700 p-1.5 text-left">Unit Toilet & Lokasi</th>
+              <th class="border border-slate-700 p-1.5 text-center w-20">Kategori</th>
+              ${TOILET_DAYS.map(d => `<th class="border border-slate-700 p-1.5 text-center">${d}<div class="text-[8px] font-normal">(Pagi / Siang)</div></th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${units.length === 0
+              ? `<tr><td colspan="9" class="border border-slate-700 p-3 text-center">Belum ada unit toilet terdaftar.</td></tr>`
+              : units.map((u, idx) => {
+                  const sched = (appState.toiletSchedules || {})[u.id] || {};
+                  const gm = TOILET_GENDER_BADGE[u.gender] || TOILET_GENDER_BADGE.UMUM;
+                  return `
+                    <tr>
+                      <td class="border border-slate-700 p-1.5 text-center font-bold">${idx + 1}</td>
+                      <td class="border border-slate-700 p-1.5">
+                        <div class="font-bold">${escapeHtml(u.name)}</div>
+                        ${u.locationNote ? `<div class="text-[9px] text-slate-600">${escapeHtml(u.locationNote)}</div>` : ''}
+                      </td>
+                      <td class="border border-slate-700 p-1.5 text-center font-bold">${escapeHtml(u.gender)}</td>
+                      ${TOILET_DAYS.map(d => {
+                        const slot = sched[d] || {};
+                        const p = getShortStaffName(slot.pagi);
+                        const s = getShortStaffName(slot.siang);
+                        return `<td class="border border-slate-700 p-1 text-center">${slot.pagi && slot.pagi === slot.siang ? `<strong>${escapeHtml(p)}</strong>` : `<div>P: ${escapeHtml(p)}</div><div>S: ${escapeHtml(s)}</div>`}</td>`;
+                      }).join('')}
+                    </tr>
+                  `;
+                }).join('')}
+          </tbody>
+        </table>
+
+        <div class="text-[10px] border border-slate-400 p-2 bg-slate-50 leading-relaxed">
+          <strong>Ketentuan Pelaksanaan:</strong> Pembersihan rutin dilaksanakan minimal 2 (dua) kali sehari, yaitu <strong>Sesi Pagi</strong> (sebelum jam masuk KBM) dan <strong>Sesi Siang</strong> (setelah jam istirahat). Setiap selesai pembersihan, petugas wajib mengisi ceklis kontrol kebersihan pada aplikasi atau lembar kontrol dinding serta melaporkan segera apabila terdapat fasilitas toilet yang rusak.
+        </div>
+        ${buildOfficialSignatureBlockHTML(todayIso)}
+      `;
+      triggerOfficialPrintContainer(html, 'landscape');
+    }
+
+    // 2. CETAK LEMBAR KONTROL KEBERSIHAN TOILET (TERISI / BLANKO KOSONG)
+    function printToiletControlSheet(isBlank = false, opts = null) {
+      ensureToiletDataInitialized();
+      const todayIso = getTodayISO();
+      const unitId = opts?.unitId || document.getElementById('toilet-ctrl-unit-filter')?.value || appState.toiletUnits?.[0]?.id;
+      const monthStr = opts?.month || document.getElementById('toilet-ctrl-month-filter')?.value || todayIso.slice(5, 7);
+      const yearStr = String(opts?.year || document.getElementById('toilet-ctrl-year-filter')?.value || todayIso.slice(0, 4)).trim();
+      const shiftFilter = opts ? 'ALL' : (document.getElementById('toilet-ctrl-shift-filter')?.value || 'ALL');
+
+      const unit = (appState.toiletUnits || []).find(u => String(u.id) === String(unitId)) || appState.toiletUnits?.[0];
+      if (!unit) {
+        showToast('Belum ada unit toilet untuk dicetak.', 'warning');
+        return;
+      }
+
+      const monthName = INDONESIAN_MONTHS[monthStr] || monthStr;
+      const daysCount = getDaysInMonth(Number(yearStr) || 2026, Number(monthStr) || 1);
+      const logs = isBlank ? [] : getToiletLogsForUnitMonth(unit, yearStr, monthStr, shiftFilter);
+      const gm = TOILET_GENDER_BADGE[unit.gender] || TOILET_GENDER_BADGE.UMUM;
+      const pjPetugas = getStaffById(unit.defaultStaffId)?.name || '-';
+
+      const rows = [];
+      for (let d = 1; d <= daysCount; d++) {
+        const dd = String(d).padStart(2, '0');
+        const iso = `${yearStr}-${monthStr}-${dd}`;
+        const dayShort = getIndonesianDayNameFromIso(iso).slice(0, 3);
+        const dayLogs = isBlank ? [] : logs.filter(l => normalizeISODate(l.date || l.dateTime) === iso);
+
+        if (dayLogs.length === 0) {
+          rows.push(`
+            <tr>
+              <td class="border border-slate-700 px-1 py-0.5 text-center font-bold">${dd}</td>
+              <td class="border border-slate-700 px-1 py-0.5 text-center">${dayShort}</td>
+              <td class="border border-slate-700 px-1 py-0.5 text-center">${isBlank ? '' : '-'}</td>
+              ${TOILET_INDICATORS.map(() => `<td class="border border-slate-700 px-1 py-0.5 text-center"></td>`).join('')}
+              <td class="border border-slate-700 px-1.5 py-0.5"></td>
+              <td class="border border-slate-700 px-1.5 py-0.5"></td>
+              <td class="border border-slate-700 px-1 py-0.5 text-center"></td>
+            </tr>
+          `);
+        } else {
+          dayLogs.forEach((l, idx) => {
+            const logShift = l.shift || (parseInt(String(l.time || '08:00').split(':')[0] || '8', 10) < 12 ? 'PAGI' : 'SIANG');
+            const chk = l.toiletChecklist || {};
+            rows.push(`
+              <tr>
+                <td class="border border-slate-700 px-1 py-0.5 text-center font-bold">${idx === 0 ? dd : ''}</td>
+                <td class="border border-slate-700 px-1 py-0.5 text-center">${idx === 0 ? dayShort : ''}</td>
+                <td class="border border-slate-700 px-1 py-0.5 text-center font-bold">${escapeHtml(logShift)}</td>
+                ${TOILET_INDICATORS.map(ind => {
+                  const val = chk[ind.key] || 'BERSIH';
+                  const sym = (TOILET_STATUS_META[val] || TOILET_STATUS_META.BERSIH).symbol;
+                  return `<td class="border border-slate-700 px-1 py-0.5 text-center font-black">${sym}</td>`;
+                }).join('')}
+                <td class="border border-slate-700 px-1.5 py-0.5 font-semibold">${escapeHtml(getShortStaffName(l.staffId) !== '-' ? getShortStaffName(l.staffId) : (l.staffName || '-'))} (${escapeHtml(l.time || '-')})</td>
+                <td class="border border-slate-700 px-1.5 py-0.5">${escapeHtml(l.note || '-')}</td>
+                <td class="border border-slate-700 px-1 py-0.5 text-center text-[9px] font-bold">✓ Digital</td>
+              </tr>
+            `);
+          });
+        }
+      }
+
+      const html = `
+        ${buildOfficialKopSuratHTML()}
+        <div class="text-center pt-1 space-y-0.5">
+          <div class="text-sm font-black underline uppercase tracking-wide">LEMBAR KONTROL KEBERSIHAN HARIAN ${escapeHtml(gm.label.toUpperCase())}${isBlank ? ' (BLANKO)' : ''}</div>
+          <div class="text-[11px] font-bold">Bulan: ${escapeHtml(monthName)} ${escapeHtml(yearStr)}</div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-[10px] border border-slate-500 p-2 bg-slate-50">
+          <div><strong>Unit Toilet:</strong> ${escapeHtml(unit.name)}</div>
+          <div><strong>Kategori / Lokasi:</strong> ${escapeHtml(gm.label)}${unit.locationNote ? ` (${escapeHtml(unit.locationNote)})` : ''}</div>
+          <div><strong>Petugas Penanggung Jawab:</strong> ${escapeHtml(pjPetugas)}</div>
+        </div>
+
+        <table class="w-full border-collapse border border-slate-700 text-[9.5px]">
+          <thead>
+            <tr class="bg-slate-100">
+              <th class="border border-slate-700 p-1 text-center w-7">Tgl</th>
+              <th class="border border-slate-700 p-1 text-center w-9">Hari</th>
+              <th class="border border-slate-700 p-1 text-center w-12">Sesi</th>
+              ${TOILET_INDICATORS.map(ind => `<th class="border border-slate-700 p-1 text-center">${escapeHtml(ind.short)}</th>`).join('')}
+              <th class="border border-slate-700 p-1 text-left">Petugas Pelaksana & Jam</th>
+              <th class="border border-slate-700 p-1 text-left">Catatan / Temuan</th>
+              <th class="border border-slate-700 p-1 text-center w-14">Paraf</th>
+            </tr>
+          </thead>
+          <tbody>${rows.join('')}</tbody>
+        </table>
+
+        <div class="text-[9.5px] flex flex-wrap justify-between gap-2 pt-0.5">
+          <div><strong>Keterangan Simbol:</strong> <strong>✓</strong> = Bersih / Baik &nbsp;|&nbsp; <strong>~</strong> = Cukup &nbsp;|&nbsp; <strong>✗</strong> = Kotor / Perlu Tindakan &nbsp;|&nbsp; <strong>!</strong> = Rusak (Laporkan ke Buku Kerusakan)</div>
+          <div>${isBlank ? 'Mode: Blanko Manual' : `Total Catatan Terisi: ${logs.length} sesi`}</div>
+        </div>
+        ${buildOfficialSignatureBlockHTML(todayIso)}
+      `;
+      triggerOfficialPrintContainer(html, 'landscape');
+    }
+
+    // 3. CETAK BUKU LAPORAN KERUSAKAN SARPRAS
+    function printDamageLogBook(opts = null) {
+      const todayIso = getTodayISO();
+      const list = getFilteredDamageIssues(opts);
+      const fromD = opts ? (opts.fromDate || '') : (document.getElementById('damage-filter-from')?.value || '');
+      const toD = opts ? (opts.toDate || '') : (document.getElementById('damage-filter-to')?.value || '');
+      const locFilter = opts ? (opts.locationType || 'ALL') : (document.getElementById('damage-filter-loc')?.value || 'ALL');
+      const statusFilter = opts ? (opts.status || 'ALL') : (document.getElementById('damage-filter-status')?.value || 'ALL');
+      const includePhotos = opts ? !!opts.includePhotos : !!document.getElementById('damage-print-include-photos')?.checked;
+      const docNo = opts?.docNumber || '';
+
+      const periodText = (fromD || toD)
+        ? `Periode: ${fromD || 'Awal'} s.d. ${toD || 'Sekarang'}`
+        : `Per Tanggal: ${formatIndonesianDateWithDay(todayIso)}`;
+      const doneCnt = list.filter(i => i.resolved || i.status === 'Selesai Ditangani').length;
+      const procCnt = list.filter(i => !i.resolved && i.status === 'Sedang Diproses').length;
+      const waitCnt = list.length - doneCnt - procCnt;
+
+      const photoList = includePhotos ? list.filter(i => i.photo || i.resolvedPhoto) : [];
+      const photoAppendixHTML = photoList.length > 0 ? `
+        <div class="print-page-break space-y-3 pt-2">
+          ${buildOfficialKopSuratHTML()}
+          <div class="text-center">
+            <div class="text-sm font-black underline uppercase">LAMPIRAN DOKUMENTASI FOTO KERUSAKAN & PERBAIKAN SARPRAS</div>
+            <div class="text-[10px] font-bold">${escapeHtml(periodText)}</div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            ${photoList.map((i, idx) => `
+              <div class="border border-slate-500 p-2 space-y-1.5 print-avoid-break">
+                <div class="font-extrabold text-[10px]">${idx + 1}. ${escapeHtml(i.zoneName)} (${escapeHtml(i._locType)}) — ${escapeHtml(i._repDate || '-')}</div>
+                <div class="text-[9.5px]">${escapeHtml(i.itemName ? i.itemName + ': ' : '')}${escapeHtml(i.desc)} • <strong>${escapeHtml(i.status)}</strong></div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <div class="text-[9px] font-bold text-rose-700 mb-0.5">Kondisi Awal (Rusak):</div>
+                    ${i.photo ? `<img src="${escapeHtml(i.photo)}" class="w-full h-32 object-cover border border-slate-300" />` : '<div class="h-32 border border-dashed border-slate-300 flex items-center justify-center text-[9px] text-slate-400">Tidak ada foto</div>'}
+                  </div>
+                  <div>
+                    <div class="text-[9px] font-bold text-emerald-700 mb-0.5">Sesudah Perbaikan${i._resDate ? ` (${escapeHtml(i._resDate)})` : ''}:</div>
+                    ${i.resolvedPhoto ? `<img src="${escapeHtml(i.resolvedPhoto)}" class="w-full h-32 object-cover border border-slate-300" />` : '<div class="h-32 border border-dashed border-slate-300 flex items-center justify-center text-[9px] text-slate-400">Belum ada foto</div>'}
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : '';
+
+      const html = `
+        ${buildOfficialKopSuratHTML()}
+        <div class="text-center pt-1 space-y-0.5">
+          <div class="text-sm font-black underline uppercase tracking-wide">BUKU LAPORAN KERUSAKAN & PENANGANAN SARANA PRASARANA</div>
+          <div class="text-[11px] font-bold">${escapeHtml(periodText)} • Lokasi: ${escapeHtml(locFilter === 'ALL' ? 'Semua Area' : locFilter)} • Status: ${escapeHtml(statusFilter === 'ALL' ? 'Semua' : statusFilter)}${docNo ? ` • No: ${escapeHtml(docNo)}` : ''}</div>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2 text-center border border-slate-500 p-1.5 bg-slate-50 text-[10px]">
+          <div>Total Laporan: <strong>${list.length}</strong></div>
+          <div>Menunggu: <strong>${waitCnt}</strong></div>
+          <div>Diproses: <strong>${procCnt}</strong></div>
+          <div>Selesai Diperbaiki: <strong>${doneCnt}</strong></div>
+        </div>
+
+        <table class="w-full border-collapse border border-slate-700 text-[9.5px]">
+          <thead>
+            <tr class="bg-slate-100">
+              <th class="border border-slate-700 p-1.5 text-center w-7">No</th>
+              <th class="border border-slate-700 p-1.5 text-center w-20">Tgl Lapor</th>
+              <th class="border border-slate-700 p-1.5 text-left">Lokasi & Kategori</th>
+              <th class="border border-slate-700 p-1.5 text-left">Item & Uraian Kerusakan</th>
+              <th class="border border-slate-700 p-1.5 text-left w-24">Pelapor & Urgensi</th>
+              <th class="border border-slate-700 p-1.5 text-center w-20">Status</th>
+              <th class="border border-slate-700 p-1.5 text-center w-20">Tgl Perbaikan</th>
+              <th class="border border-slate-700 p-1.5 text-left">Tindakan & Teknisi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.length === 0
+              ? `<tr><td colspan="8" class="border border-slate-700 p-4 text-center text-slate-500">Tidak terdapat catatan laporan kerusakan pada filter ini.</td></tr>`
+              : list.map((i, idx) => `
+                  <tr>
+                    <td class="border border-slate-700 p-1.5 text-center font-bold">${idx + 1}</td>
+                    <td class="border border-slate-700 p-1.5 text-center whitespace-nowrap">${escapeHtml(i._repDate || '-')}</td>
+                    <td class="border border-slate-700 p-1.5">
+                      <div class="font-bold">${escapeHtml(i.zoneName || '-')}</div>
+                      <div class="text-[8.5px] text-slate-600">${escapeHtml(i._locType)}</div>
+                    </td>
+                    <td class="border border-slate-700 p-1.5">
+                      <div class="font-bold">${escapeHtml(i.category || '-')}${i.itemName ? ` — ${escapeHtml(i.itemName)}` : ''}</div>
+                      <div>${escapeHtml(i.desc || '-')}</div>
+                    </td>
+                    <td class="border border-slate-700 p-1.5">
+                      <div class="font-semibold">${escapeHtml(i.staffName || '-')}</div>
+                      <div class="text-[8.5px]">Urgensi: <strong>${escapeHtml(i.urgency || 'Sedang')}</strong></div>
+                    </td>
+                    <td class="border border-slate-700 p-1.5 text-center font-bold">${escapeHtml(i.status)}</td>
+                    <td class="border border-slate-700 p-1.5 text-center whitespace-nowrap font-bold">${escapeHtml(i._resDate || '-')}</td>
+                    <td class="border border-slate-700 p-1.5">
+                      <div>${escapeHtml(i.handlerNote || '-')}</div>
+                      ${i.handlerName ? `<div class="text-[8.5px] text-slate-600">PJ/Teknisi: ${escapeHtml(i.handlerName)}</div>` : ''}
+                    </td>
+                  </tr>
+                `).join('')}
+          </tbody>
+        </table>
+
+        ${buildOfficialSignatureBlockHTML(todayIso)}
+        ${photoAppendixHTML}
+      `;
+      triggerOfficialPrintContainer(html, 'landscape');
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       loadState();
       loadCloudConfig();
       syncTrustedServerTime(false);
       populateCoordinatorFilterSelect();
+      initLoginFromURL();
       updateNavBadges();
       checkAbsentAttendanceAlert();
       renderWakaNotifications();
       renderAnnouncementsEverywhere();
       startLiveClock();
-      initLoginFromURL();
 
       if (cloudConfig.webAppUrl) {
         pullFromGoogleSheets(false);
