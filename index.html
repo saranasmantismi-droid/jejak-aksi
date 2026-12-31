@@ -4,6 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>SIM SARPRAS SMAN 3 KOTA SUKABUMI-JEJAK AKSI</title>
+  <script>
+    (function () {
+      try {
+        var mem = navigator.deviceMemory || 4;
+        var cpu = navigator.hardwareConcurrency || 4;
+        var oldAndroid = /Android\s([5-9]|10)\b/i.test(navigator.userAgent || '');
+        if (mem <= 3 || cpu <= 4 || oldAndroid) {
+          document.documentElement.classList.add('low-spec-device');
+        }
+      } catch (e) {}
+    })();
+  </script>
   <script type="importmap">
   {
     "imports": {
@@ -50,6 +62,104 @@
         linear-gradient(to right, rgba(148, 163, 184, 0.22) 1px, transparent 1px),
         linear-gradient(to bottom, rgba(148, 163, 184, 0.22) 1px, transparent 1px);
     }
+    @keyframes simSpin { to { transform: rotate(360deg); } }
+    @keyframes simSyncSlide {
+      0% { transform: translateX(-100%); }
+      50% { transform: translateX(65%); }
+      100% { transform: translateX(260%); }
+    }
+    .sim-mini-spinner {
+      display: inline-block;
+      width: 15px; height: 15px;
+      border-radius: 999px;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      animation: simSpin 0.7s linear infinite;
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+    #global-sync-bar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      z-index: 130;
+      pointer-events: none;
+      opacity: 0;
+      overflow: hidden;
+      background: rgba(16, 185, 129, 0.14);
+      transition: opacity 0.2s ease;
+    }
+    #global-sync-bar.is-active { opacity: 1; }
+    #global-sync-bar > span {
+      display: block;
+      width: 38%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, #10b981, #0ea5e9, transparent);
+      transform: translateX(-100%);
+    }
+    #global-sync-bar.is-active > span {
+      animation: simSyncSlide 1.15s ease-in-out infinite;
+    }
+    #global-save-pill {
+      position: fixed;
+      left: 50%;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      transform: translate(-50%, 10px);
+      z-index: 125;
+      pointer-events: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #f8fafc;
+      background: rgba(15, 23, 42, 0.94);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
+      opacity: 0;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      white-space: nowrap;
+    }
+    #global-save-pill.is-visible { opacity: 1; transform: translate(-50%, 0); }
+    #global-save-pill.is-ok { background: #047857; }
+    #global-save-pill.is-warn { background: #b45309; }
+
+    /* Modern Login Role Cards (2x2 touch-friendly) */
+    .login-role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .role-btn { min-height: 48px; }
+
+    /* AUTO LOW-SPEC MODE (Tablet/HP lawas, Advan G-Tab 8001, dll.) */
+    html.low-spec-device body .pub-glass,
+    html.low-spec-device body.public-spatial-mode .pub-glass,
+    html.low-spec-device body #umap-sidebar,
+    html.low-spec-device body.public-spatial-mode #umap-sidebar,
+    html.low-spec-device body #pub-cmdk-modal,
+    html.low-spec-device body.public-spatial-mode #pub-cmdk-modal,
+    html.low-spec-device body .pub-cmdk-card,
+    html.low-spec-device body #login-screen {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+    html.low-spec-device body .pub-glass,
+    html.low-spec-device body.public-spatial-mode .pub-glass,
+    html.low-spec-device body #umap-sidebar,
+    html.low-spec-device body.public-spatial-mode #umap-sidebar,
+    html.low-spec-device body .pub-cmdk-card {
+      background: rgba(255, 255, 255, 0.96) !important;
+    }
+    html.low-spec-device body.pub-theme-dark .pub-glass,
+    html.low-spec-device body.public-spatial-mode.pub-theme-dark .pub-glass,
+    html.low-spec-device body.pub-theme-dark #umap-sidebar,
+    html.low-spec-device body.public-spatial-mode.pub-theme-dark #umap-sidebar,
+    html.low-spec-device body.pub-theme-dark .pub-cmdk-card {
+      background: rgba(15, 23, 42, 0.96) !important;
+    }
+    html.low-spec-device body.pub-is-syncing #pub-staff-cards-list::before {
+      animation: none !important;
+      background: rgba(148, 163, 184, 0.22) !important;
+    }
+
     @media print {
       .no-print {
         display: none !important;
@@ -102,66 +212,108 @@
 <body class="min-h-screen flex flex-col">
 
   <!-- TOAST NOTIFICATION (di atas pada HP agar tidak menutupi bottom sheet) -->
+  <!-- SPLASH SCREEN AWAL (INLINE CSS MURNI, TANPA TAILWIND / BLUR) -->
+  <style id="app-boot-splash-style">
+    @keyframes bootRot { to { transform: rotate(360deg); } }
+    #app-boot-splash {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      background: #0f172a; color: #f8fafc;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      text-align: center; padding: 20px;
+      opacity: 1; transition: opacity 0.28s ease;
+    }
+    #app-boot-splash.is-fading { opacity: 0; pointer-events: none; }
+    .boot-logo {
+      width: 56px; height: 56px; border-radius: 16px;
+      background: #059669; color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 20px; letter-spacing: -0.02em;
+    }
+    .boot-spinner {
+      width: 28px; height: 28px; border-radius: 50%;
+      border: 3px solid rgba(255,255,255,0.2); border-top-color: #34d399;
+      animation: bootRot 0.75s linear infinite;
+    }
+    .boot-title { font-size: 15px; font-weight: 800; letter-spacing: -0.01em; margin: 0; }
+    .boot-sub { font-size: 12px; color: #94a3b8; margin: 0; }
+  </style>
+  <div id="app-boot-splash" role="status" aria-live="polite">
+    <div class="boot-logo">S3</div>
+    <p class="boot-title">SIM SARPRAS SMAN 3 KOTA SUKABUMI</p>
+    <div class="boot-spinner" aria-hidden="true"></div>
+    <p class="boot-sub">Menyiapkan denah &amp; data terbaru…</p>
+  </div>
+
+  <!-- INDIKATOR SINKRONISASI & SIMPAN NON-BLOKIR -->
+  <div id="global-sync-bar" class="no-print" aria-hidden="true"><span></span></div>
+  <div id="global-save-pill" class="no-print" role="status" aria-live="polite"></div>
+
   <div id="toast-container" class="fixed top-3 left-3 right-3 sm:top-auto sm:left-auto sm:bottom-4 sm:right-4 z-[105] flex flex-col gap-2 pointer-events-none no-print"></div>
 
   <!-- ===================================================================== -->
-  <!-- HALAMAN LOGIN PERAN & OTENTIKASI                                      -->
+  <!-- HALAMAN LOGIN PERAN & OTENTIKASI (MODERN, RINGAN, HIDDEN BY DEFAULT)  -->
   <!-- ===================================================================== -->
-  <div id="login-screen" class="fixed inset-0 z-50 bg-slate-900/95 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto no-print">
-    <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 my-auto">
-      <div class="bg-gradient-to-r from-emerald-700 to-teal-700 px-6 py-5 text-white text-center">
-        <div class="w-12 h-12 rounded-2xl bg-white/15 mx-auto mb-2 flex items-center justify-center text-2xl">🏫</div>
-        <h1 class="text-lg font-extrabold tracking-tight">SIM SARPRAS & KEBERSIHAN</h1>
-        <p class="text-xs text-emerald-100 mt-0.5">SMAN 3 Kota Sukabumi • Sistem Terintegrasi</p>
+  <div id="login-screen" class="hidden fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 overflow-y-auto no-print" style="background:rgba(15,23,42,0.88);">
+    <div class="bg-white rounded-3xl shadow-2xl w-full overflow-hidden border border-slate-200 my-auto" style="max-width:400px;">
+      <div class="bg-slate-900 px-5 py-5 text-white text-center relative">
+        <div class="w-11 h-11 rounded-2xl bg-emerald-600 mx-auto mb-2.5 flex items-center justify-center font-black text-base tracking-tight">S3</div>
+        <h1 class="text-base font-extrabold tracking-tight leading-tight">SIM SARPRAS SMAN 3</h1>
+        <p class="text-[11px] text-slate-300 mt-0.5">SMAN 3 Kota Sukabumi • Masuk Akun Internal</p>
       </div>
 
-      <div class="p-6 space-y-4">
+      <div class="p-4 sm:p-5 space-y-3.5">
         <div id="locked-petugas-banner" class="hidden p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex items-center justify-between gap-2">
-          <div>
-            <div class="font-extrabold">📱 Mode Akun Petugas Terkunci:</div>
-            <div id="locked-petugas-name" class="text-emerald-700 font-bold">-</div>
+          <div class="min-w-0">
+            <div class="font-extrabold text-[11px]">Akun Petugas Terkunci</div>
+            <div id="locked-petugas-name" class="text-emerald-700 font-bold truncate">-</div>
           </div>
-          <button type="button" onclick="unlockRoleSelector()" class="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-[11px] font-bold text-slate-700">Ganti Peran</button>
+          <button type="button" onclick="unlockRoleSelector()" class="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-[11px] font-bold text-slate-700 shrink-0">Ganti Peran</button>
         </div>
 
         <div id="role-selector-group">
-          <label class="block text-xs font-extrabold text-slate-700 mb-2">1. Pilih Peran Masuk:</label>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <button type="button" id="role-btn-WAKA_SARANA" onclick="selectLoginRole('WAKA_SARANA')" class="role-btn p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-900 text-center transition">
-              <div class="text-lg mb-0.5">👔</div>
-              <div class="text-[11px] font-extrabold leading-tight">Waka Sarana</div>
+          <label class="block text-[11.5px] font-extrabold text-slate-700 mb-2">1. Pilih Peran Masuk</label>
+          <div class="login-role-grid">
+            <button type="button" id="role-btn-WAKA_SARANA" onclick="selectLoginRole('WAKA_SARANA')" class="role-btn px-3 py-2.5 rounded-2xl border-2 border-emerald-600 bg-emerald-50 text-emerald-950 flex items-center gap-2 text-left transition">
+              <span class="text-lg shrink-0">👔</span>
+              <span class="text-[11.5px] font-extrabold leading-tight">Waka Sarana</span>
             </button>
-            <button type="button" id="role-btn-STAFF" onclick="selectLoginRole('STAFF')" class="role-btn p-2.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-center transition">
-              <div class="text-lg mb-0.5">📋</div>
-              <div class="text-[11px] font-extrabold leading-tight">Staff Sarpras</div>
+            <button type="button" id="role-btn-STAFF" onclick="selectLoginRole('STAFF')" class="role-btn px-3 py-2.5 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 flex items-center gap-2 text-left transition">
+              <span class="text-lg shrink-0">📋</span>
+              <span class="text-[11.5px] font-extrabold leading-tight">Staff Sarpras</span>
             </button>
-            <button type="button" id="role-btn-CUSTOM_USER" onclick="selectLoginRole('CUSTOM_USER')" class="role-btn p-2.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-center transition">
-              <div class="text-lg mb-0.5">🏛️</div>
-              <div class="text-[11px] font-extrabold leading-tight">Pimpinan / TU</div>
+            <button type="button" id="role-btn-CUSTOM_USER" onclick="selectLoginRole('CUSTOM_USER')" class="role-btn px-3 py-2.5 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 flex items-center gap-2 text-left transition">
+              <span class="text-lg shrink-0">🏛️</span>
+              <span class="text-[11.5px] font-extrabold leading-tight">Pimpinan / TU</span>
             </button>
-            <button type="button" id="role-btn-PETUGAS" onclick="selectLoginRole('PETUGAS')" class="role-btn p-2.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-center transition">
-              <div class="text-lg mb-0.5">🧹</div>
-              <div class="text-[11px] font-extrabold leading-tight">Petugas</div>
+            <button type="button" id="role-btn-PETUGAS" onclick="selectLoginRole('PETUGAS')" class="role-btn px-3 py-2.5 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 flex items-center gap-2 text-left transition">
+              <span class="text-lg shrink-0">🧹</span>
+              <span class="text-[11.5px] font-extrabold leading-tight">Petugas</span>
             </button>
           </div>
         </div>
 
         <div id="login-staff-picker-wrap" class="hidden">
-          <label class="block text-xs font-extrabold text-slate-700 mb-1.5" id="login-staff-picker-label">Pilih Nama:</label>
-          <div class="flex items-center gap-2.5">
+          <label class="block text-[11.5px] font-extrabold text-slate-700 mb-1.5" id="login-staff-picker-label">Pilih Nama:</label>
+          <div class="flex items-center gap-2">
             <div id="login-selected-avatar" class="w-10 h-10 rounded-full bg-slate-100 border border-slate-300 flex items-center justify-center font-extrabold text-xs text-slate-700 shrink-0 overflow-hidden">🧹</div>
-            <select id="login-staff-select" onchange="updateLoginSelectedAvatar()" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"></select>
+            <select id="login-staff-select" onchange="updateLoginSelectedAvatar()" class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"></select>
           </div>
         </div>
 
         <div>
-          <label class="block text-xs font-extrabold text-slate-700 mb-1.5">2. Masukkan PIN / Kata Sandi:</label>
-          <input type="password" id="login-pin-input" onkeydown="if(event.key==='Enter') handleLoginSubmit()" placeholder="Masukkan PIN..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-          <p id="login-hint-text" class="text-[11px] text-slate-500 mt-1.5">Default PIN Waka Sarana: <strong>1234</strong></p>
+          <label class="block text-[11.5px] font-extrabold text-slate-700 mb-1.5" for="login-pin-input">2. Masukkan PIN / Kata Sandi</label>
+          <div class="relative">
+            <input type="password" id="login-pin-input" onkeydown="if(event.key==='Enter') handleLoginSubmit()" placeholder="Masukkan PIN…" autocomplete="current-password" class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-300 text-sm font-bold tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <button type="button" id="btn-toggle-pin-vis" onclick="toggleLoginPinVisibility()" aria-label="Tampilkan atau sembunyikan PIN" class="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 flex items-center justify-center">
+              <svg id="login-pin-eye-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <p id="login-hint-text" class="text-[11px] text-slate-500 mt-1.5">Masukkan PIN / kata sandi akun Anda.</p>
         </div>
 
-        <button type="button" onclick="handleLoginSubmit()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md transition">
-          🔓 Masuk ke Sistem
+        <button type="button" id="btn-login-submit" onclick="handleLoginSubmit()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-75 disabled:cursor-wait text-white font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 transition">
+          <span>Masuk ke Sistem</span>
         </button>
         <button type="button" id="btn-back-to-public" onclick="closeLoginToPublic()" class="hidden w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-200 transition">
           ✕ Kembali ke Denah Publik
@@ -338,10 +490,14 @@
       border-radius: 0 !important;
       max-width: none !important;
     }
-    .map-is-fullscreen #umap-toolbar { display: none !important; }
-    .map-is-fullscreen #umap-focus-exit-btn { display: inline-flex !important; }
-    .map-is-fullscreen #umap-stage-wrap { flex: 1 1 auto !important; height: 100% !important; min-height: 0 !important; border-radius: 12px !important; }
-    .map-is-fullscreen #umap-sidebar:not(.umap-drawer-open) { display: none !important; }
+    .map-is-fullscreen.map-controls-hidden #umap-toolbar { display: none !important; }
+    .map-is-fullscreen.map-controls-hidden #umap-sidebar:not(.umap-drawer-open) { display: none !important; }
+    .map-is-fullscreen.map-controls-hidden #umap-focus-exit-btn { display: inline-flex !important; }
+    .map-is-fullscreen:not(.map-controls-hidden) #umap-toolbar { display: block !important; position: relative; z-index: 85; flex: 0 0 auto; }
+    .map-is-fullscreen:not(.map-controls-hidden) #umap-sidebar { z-index: 86; }
+    .map-is-fullscreen:not(.map-controls-hidden) #umap-focus-exit-btn { display: none !important; }
+    .map-is-fullscreen:not(.map-controls-hidden) #btn-map-hide-controls { display: inline-flex !important; }
+    .map-is-fullscreen #umap-stage-wrap { flex: 1 1 auto !important; height: auto !important; min-height: 0 !important; border-radius: 12px !important; }
 
     .mob-map-fullscreen {
       position: fixed !important;
@@ -1322,6 +1478,7 @@
           <button type="button" onclick="saveMapSnapshot()" class="umap-tool-btn umap-desktop-only bg-emerald-600 hover:bg-emerald-700 text-white" title="Simpan Tata Letak">💾 Simpan</button>
           <button type="button" onclick="openBadalModal()" class="umap-tool-btn umap-desktop-only bg-amber-500 hover:bg-amber-600 text-white" title="Atur Badal">🔄 Badal</button>
           <button type="button" onclick="printDenahMap()" class="umap-tool-btn umap-desktop-only bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200" title="Cetak Denah Resmi">🖨️</button>
+          <button type="button" id="btn-map-hide-controls" onclick="toggleControlsVisibility('desktop', true)" class="hidden umap-tool-btn bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300" title="Sembunyikan Kontrol">👁️</button>
           <button type="button" id="btn-map-fullscreen" onclick="toggleMapFullscreen('desktop')" class="umap-tool-btn bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300" title="Mode Layar Penuh">⛶<span class="hidden md:inline"> Penuh</span></button>
           <button type="button" id="btn-umap-menu" onclick="toggleUnifiedSidebar()" class="umap-tool-btn bg-slate-900 text-white" title="Buka Panel Kontrol / Inspektor">☰<span class="hidden sm:inline"> Panel</span></button>
         </div>
@@ -1384,8 +1541,9 @@
       <!-- PANEL TENGAH: KANVAS TUNGGAL 2D/3D -->
       <div class="flex-1 min-w-0 relative flex flex-col min-h-0">
         <div id="unified-map-stage" class="flex-1 min-h-0">
-          <div id="umap-loading-msg" class="absolute inset-0 flex items-center justify-center bg-slate-100/95 text-slate-700 text-xs font-bold p-4 text-center">
-            ⏳ Memuat Denah Terpadu 2D/3D...
+          <div id="umap-loading-msg" class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-100 text-slate-700 text-xs font-bold p-4 text-center">
+            <span class="sim-mini-spinner" style="width:22px;height:22px;border-width:2.5px;color:#059669;" aria-hidden="true"></span>
+            <span>Memuat Denah Terpadu 2D/3D…</span>
           </div>
         </div>
 
@@ -4700,8 +4858,8 @@
         const btn = document.getElementById(`role-btn-${r}`);
         if (btn) {
           btn.className = r === role
-            ? 'role-btn p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-900 text-center transition'
-            : 'role-btn p-2.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-center transition';
+            ? 'role-btn px-3 py-2.5 rounded-2xl border-2 border-emerald-600 bg-emerald-50 text-emerald-950 flex items-center gap-2 text-left transition ring-2 ring-emerald-500/20'
+            : 'role-btn px-3 py-2.5 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 flex items-center gap-2 text-left hover:bg-slate-50 transition';
         }
       });
 
@@ -5522,9 +5680,31 @@
       setTimeout(() => window.UnifiedMapAPI?.engine?.resize(), 180);
     }
 
+    function resetLoginPinVisibility() {
+      const inp = document.getElementById('login-pin-input');
+      const eye = document.getElementById('login-pin-eye-icon');
+      if (inp) inp.type = 'password';
+      if (eye) eye.innerHTML = '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>';
+    }
+
+    function toggleLoginPinVisibility() {
+      const inp = document.getElementById('login-pin-input');
+      const eye = document.getElementById('login-pin-eye-icon');
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      if (eye) {
+        eye.innerHTML = show
+          ? '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>'
+          : '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>';
+      }
+      inp.focus();
+    }
+
     function openLoginScreenFromPublic() {
       togglePublicThemePopover(false);
       closePublicCmdK();
+      resetLoginPinVisibility();
       const btnBack = document.getElementById('btn-back-to-public');
       if (btnBack) btnBack.classList.toggle('hidden', Boolean(authState.loggedIn || authState.lockedPetugasId));
       selectLoginRole('WAKA_SARANA');
@@ -5533,6 +5713,7 @@
 
     function closeLoginToPublic() {
       if (authState.loggedIn || authState.lockedPetugasId) return;
+      resetLoginPinVisibility();
       document.getElementById('login-screen')?.classList.add('hidden');
       enterPublicMapMode();
     }
@@ -6228,6 +6409,27 @@ function applyUploadedDriveUrls(updatedUrls) {
       }
     }
 
+let globalSavePillTimer = null;
+function setGlobalSavePill(state, text) {
+      const el = document.getElementById('global-save-pill');
+      if (!el) return;
+      clearTimeout(globalSavePillTimer);
+      el.classList.remove('is-ok', 'is-warn');
+      if (state === 'hide') { el.classList.remove('is-visible'); return; }
+      if (state === 'saving') {
+        el.innerHTML = '<span class="sim-mini-spinner" style="width:12px;height:12px;border-width:2px;"></span><span>' + escapeHtml(text || 'Menyimpan perubahan…') + '</span>';
+      } else if (state === 'ok') {
+        el.classList.add('is-ok');
+        el.textContent = text || '✓ Tersimpan ke server';
+        globalSavePillTimer = setTimeout(() => el.classList.remove('is-visible'), 2000);
+      } else if (state === 'warn') {
+        el.classList.add('is-warn');
+        el.textContent = text || '⚠ Tersimpan lokal • menunggu sync';
+        globalSavePillTimer = setTimeout(() => el.classList.remove('is-visible'), 3600);
+      }
+      el.classList.add('is-visible');
+    }
+
 async function pushStateToGoogleSheets(notify = false) {
       if (!cloudConfig.webAppUrl || !authState.loggedIn || authState.role === 'PUBLIC') return;
       if (isCloudSyncInFlight) {
@@ -6237,6 +6439,7 @@ async function pushStateToGoogleSheets(notify = false) {
       isCloudSyncInFlight = true;
       needsResyncAfterCurrentPush = false;
       const pushStartedAt = Date.now();
+      setGlobalSavePill('saving', 'Menyimpan perubahan…');
 
       try {
         const res = await fetch(cloudConfig.webAppUrl, {
@@ -6265,13 +6468,17 @@ async function pushStateToGoogleSheets(notify = false) {
           cloudConfig.lastSyncedAt = new Date().toISOString();
           localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify(cloudConfig));
           persistAppStateSafely(false);
+          setGlobalSavePill('ok', '✓ Tersimpan ke server');
           if (notify) showToast('☁️ Data berhasil disimpan ke Google Sheets & Drive!');
         } else if (json && json.error === 'SERVER_BUSY_RETRY') {
           needsResyncAfterCurrentPush = true;
-        } else if (notify) {
-          showToast('⚠️ Respon server tidak OK saat sinkronisasi.', 'warning');
+          setGlobalSavePill('warn', '⚠ Tersimpan lokal • menunggu sync');
+        } else {
+          setGlobalSavePill('warn', '⚠ Tersimpan lokal • menunggu sync');
+          if (notify) showToast('⚠️ Respon server tidak OK saat sinkronisasi.', 'warning');
         }
       } catch (e) {
+        setGlobalSavePill('warn', '⚠ Tersimpan lokal • menunggu sync');
         if (notify) showToast('⚠️ Gagal sinkronisasi ke Google Sheets. Data tetap tersimpan lokal.', 'warning');
       } finally {
         isCloudSyncInFlight = false;
@@ -6379,6 +6586,7 @@ async function pushStateToGoogleSheets(notify = false) {
       if (!cloudConfig.webAppUrl || isCloudSyncInFlight) return;
       const isPub = isPublicMode();
       if (isPub) document.body.classList.add('pub-is-syncing');
+      document.getElementById('global-sync-bar')?.classList.add('is-active');
       try {
         const tokenParam = (!isPub && cloudConfig.apiToken) ? `&token=${encodeURIComponent(cloudConfig.apiToken)}` : '';
         const endpoint = isPub
@@ -6538,6 +6746,7 @@ async function pushStateToGoogleSheets(notify = false) {
         if (notify) showToast('⚠️ Gagal menarik data dari Google Sheets. Cek URL Web App.', 'warning');
       } finally {
         document.body.classList.remove('pub-is-syncing');
+        document.getElementById('global-sync-bar')?.classList.remove('is-active');
       }
     }
     function exportFullBackupJSON() {
@@ -6612,50 +6821,89 @@ async function pushStateToGoogleSheets(notify = false) {
       }
     }
 
+let isLoginSubmitting = false;
+
 async function handleLoginSubmit() {
-      const pin = document.getElementById('login-pin-input').value.trim();
+      if (isLoginSubmitting) return;
+      const pinEl = document.getElementById('login-pin-input');
+      const btnEl = document.getElementById('btn-login-submit');
+      const pin = (pinEl?.value || '').trim();
       const selVal = document.getElementById('login-staff-select')?.value || '';
 
       if (!pin) {
         showToast('Masukkan PIN atau password terlebih dahulu!', 'error');
+        pinEl?.focus();
         return;
       }
-
-      if (cloudConfig.webAppUrl) {
-        try {
-          const res = await fetch(cloudConfig.webAppUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({
-              action: 'login',
-              token: cloudConfig.apiToken || '',
-              role: authState.role,
-              targetId: selVal,
-              pin: pin
-            })
-          });
-          const json = await res.json();
-          if (!json || !json.ok) {
-            showToast('PIN / Password salah!', 'error');
-            return;
-          }
-          if (authState.role === 'STAFF') authState.sarprasId = json.userId || selVal;
-          if (authState.role === 'PETUGAS') authState.staffId = json.userId || selVal;
-          if (authState.role === 'CUSTOM_USER') authState.customUserId = json.userId || selVal;
-          if (json.schoolLocation) applyServerSchoolLocation(json.schoolLocation);
-        } catch (err) {
-          showToast('Gagal terhubung ke server login. Cek koneksi internet Anda.', 'error');
-          return;
-        }
-      } else {
+      if (!cloudConfig.webAppUrl) {
         showToast('URL Server (Web App) belum diatur.', 'error');
         return;
       }
 
+      const resetBtn = () => {
+        isLoginSubmitting = false;
+        if (pinEl) pinEl.disabled = false;
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.innerHTML = '<span>Masuk ke Sistem</span>';
+        }
+      };
+
+      isLoginSubmitting = true;
+      if (pinEl) pinEl.disabled = true;
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = '<span class="sim-mini-spinner"></span><span>Memverifikasi PIN…</span>';
+      }
+
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+
+      try {
+        const res = await fetch(cloudConfig.webAppUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          signal: ctrl ? ctrl.signal : undefined,
+          body: JSON.stringify({
+            action: 'login',
+            token: cloudConfig.apiToken || '',
+            role: authState.role,
+            targetId: selVal,
+            pin: pin
+          })
+        });
+        const json = await res.json();
+        if (!json || !json.ok) {
+          showToast('PIN / Password salah!', 'error');
+          resetBtn();
+          return;
+        }
+        if (authState.role === 'STAFF') authState.sarprasId = json.userId || selVal;
+        if (authState.role === 'PETUGAS') authState.staffId = json.userId || selVal;
+        if (authState.role === 'CUSTOM_USER') authState.customUserId = json.userId || selVal;
+        if (json.schoolLocation) applyServerSchoolLocation(json.schoolLocation);
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          showToast('⏱️ Waktu verifikasi habis (15 detik). Periksa koneksi internet Anda lalu coba lagi.', 'error');
+        } else {
+          showToast('Gagal terhubung ke server login. Cek koneksi internet Anda.', 'error');
+        }
+        resetBtn();
+        return;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
+
       authState.loggedIn = true;
       sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(authState));
-      applyAuthenticatedSession();
-      if (cloudConfig.webAppUrl) pullFromGoogleSheets(false);
+      if (btnEl) btnEl.innerHTML = '<span>✓ Berhasil, membuka sistem…</span>';
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          applyAuthenticatedSession();
+          resetBtn();
+          if (cloudConfig.webAppUrl) pullFromGoogleSheets(false);
+        }, 30);
+      });
     }
 
     function applyAuthenticatedSession() {
@@ -7885,7 +8133,10 @@ async function handleLoginSubmit() {
       const cls = isMobile ? 'mob-map-fullscreen' : 'map-is-fullscreen';
       const nextFull = !el.classList.contains(cls);
       el.classList.toggle(cls, nextFull);
-      if (!isMobile && isPublicMode()) document.body.classList.toggle('map-pub-fs', nextFull);
+      if (!isMobile) {
+        el.classList.toggle('map-controls-hidden', nextFull);
+        if (isPublicMode()) document.body.classList.toggle('map-pub-fs', nextFull);
+      }
       if (btn) {
         btn.innerHTML = isMobile ? (nextFull ? '✕' : '⛶') : (nextFull ? '✕' : '⛶<span class="hidden md:inline"> Penuh</span>');
       }
@@ -7897,8 +8148,8 @@ async function handleLoginSubmit() {
         }
       }
       document.body.classList.toggle('overflow-hidden', nextFull);
-      if (nextFull && el.requestFullscreen) {
-        el.requestFullscreen().catch(() => {});
+      if (nextFull && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
       } else if (!nextFull && document.fullscreenElement && document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       }
@@ -7914,7 +8165,7 @@ async function handleLoginSubmit() {
         window.UnifiedMapAPI?.engine?.stopKiosk?.();
         ['view-map', 'mob-sec-denah'].forEach(id => {
           const el = document.getElementById(id);
-          if (el) el.classList.remove('map-is-fullscreen', 'mob-map-fullscreen');
+          if (el) el.classList.remove('map-is-fullscreen', 'mob-map-fullscreen', 'map-controls-hidden');
         });
         const b1 = document.getElementById('btn-map-fullscreen');
         if (b1) b1.innerHTML = '⛶<span class="hidden md:inline"> Penuh</span>';
@@ -8052,7 +8303,7 @@ async function handleLoginSubmit() {
       if (!window.UnifiedMapAPI) {
         const el = document.getElementById('umap-loading-msg');
         if (el) {
-          el.innerHTML = '<div><div style="font-weight:800;color:#b91c1c;margin-bottom:4px;">⚠️ Denah 2D/3D belum berhasil dimuat</div><div style="font-size:11px;color:#475569;">Pastikan koneksi internet aktif (untuk memuat mesin Three.js dari CDN), lalu tekan <b>Refresh (F5)</b>.</div></div>';
+          el.innerHTML = '<div style="max-width:280px;"><div style="font-weight:800;color:#b91c1c;margin-bottom:4px;">⚠️ Denah 2D/3D belum berhasil dimuat</div><div style="font-size:11px;color:#475569;margin-bottom:10px;">Pastikan koneksi internet aktif untuk memuat mesin Three.js, lalu muat ulang halaman.</div><button type="button" onclick="location.reload()" style="padding:8px 16px;border-radius:10px;background:#0f172a;color:#fff;font-size:11.5px;font-weight:700;border:0;cursor:pointer;">Muat Ulang</button></div>';
         }
       }
     }, 10000);
@@ -8455,6 +8706,9 @@ async function handleLoginSubmit() {
       if (!el) return;
       const next = typeof force === 'boolean' ? force : !el.classList.contains('map-controls-hidden');
       el.classList.toggle('map-controls-hidden', next);
+      if (mode === 'desktop' && !next && el.classList.contains('map-is-fullscreen') && window.innerWidth > 1024) {
+        document.getElementById('umap-sidebar')?.classList.remove('umap-desktop-collapsed');
+      }
       setTimeout(() => window.UnifiedMapAPI?.engine?.resize(), 100);
     }
 
@@ -15756,6 +16010,17 @@ function renderEarlyLeaveApprovalPanel() {
         pullFromGoogleSheets(false);
         startCloudBackgroundPolling();
       }
+
+      const splash = document.getElementById('app-boot-splash');
+      if (splash) {
+        requestAnimationFrame(() => {
+          splash.classList.add('is-fading');
+          setTimeout(() => {
+            splash.remove();
+            document.getElementById('app-boot-splash-style')?.remove();
+          }, 300);
+        });
+      }
     });
   </script>
 
@@ -16740,6 +17005,9 @@ export class UnifiedMapEngine {
     this.utilityDraw = null; // { jenis, nama, warna, tebal, aras, pts: [] }
     this.sikuOtomatis = true;
     this.isTouchDevice = window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : false;
+    this.isLowSpec = document.documentElement.classList.contains('low-spec-device');
+    this.lastRenderAt = 0;
+    this.lastInteractAt = 0;
     this.raycaster = new THREE.Raycaster();
     this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.boundResize = () => this.resize();
@@ -16787,18 +17055,19 @@ export class UnifiedMapEngine {
       this.canvas.id = 'unified-three-canvas';
       this.canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none;user-select:none;-webkit-user-select:none;';
 
+      this.isLowSpec = document.documentElement.classList.contains('low-spec-device');
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
-        antialias: true,
+        antialias: !this.isLowSpec,
         alpha: false,
-        preserveDrawingBuffer: true,
-        powerPreference: 'high-performance'
+        preserveDrawingBuffer: false,
+        powerPreference: this.isLowSpec ? 'low-power' : 'high-performance'
       });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.setPixelRatio(this.isLowSpec ? 1 : Math.min(window.devicePixelRatio || 1, 2));
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMapping = this.isLowSpec ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.06;
-      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.enabled = !this.isLowSpec;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
       // Dual Cameras
@@ -16874,6 +17143,9 @@ export class UnifiedMapEngine {
       this.orbit3D.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 
       this.applyCameraControlRules();
+      const markInteract = () => { this.lastInteractAt = performance.now(); };
+      this.orbit2D.addEventListener('change', markInteract);
+      this.orbit3D.addEventListener('change', markInteract);
 
       // TransformControls (locked Y!)
       this.transform = new TransformControls(this.activeCam, this.canvas);
@@ -16892,7 +17164,8 @@ export class UnifiedMapEngine {
 
       // Hover tooltip & live draw badge
       this.tooltipEl = document.createElement('div');
-      this.tooltipEl.style.cssText = 'position:fixed;z-index:120;pointer-events:none;display:none;background:rgba(15,23,42,0.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#f8fafc;padding:8px 12px;border-radius:12px;font-size:11.5px;line-height:1.4;max-width:250px;box-shadow:0 12px 30px rgba(0,0,0,0.32),inset 0 1px 0 rgba(255,255,255,0.22);border:1px solid rgba(255,255,255,0.16);';
+      const tipBlur = this.isLowSpec ? 'background:rgba(15,23,42,0.96);' : 'background:rgba(15,23,42,0.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);';
+      this.tooltipEl.style.cssText = `position:fixed;z-index:120;pointer-events:none;display:none;${tipBlur}color:#f8fafc;padding:8px 12px;border-radius:12px;font-size:11.5px;line-height:1.4;max-width:250px;box-shadow:0 12px 30px rgba(0,0,0,0.32),inset 0 1px 0 rgba(255,255,255,0.22);border:1px solid rgba(255,255,255,0.16);`;
       document.body.appendChild(this.tooltipEl);
 
       this.drawBadgeEl = document.createElement('div');
@@ -16979,7 +17252,7 @@ export class UnifiedMapEngine {
     const h = Math.max(120, this.hostEl.clientHeight || 360);
     const aspect = w / h;
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.isLowSpec ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, false);
 
     this.perspCam.aspect = aspect;
@@ -19263,6 +19536,21 @@ export class UnifiedMapEngine {
     const tick = (now) => {
       if (this.hidden) { this.rafId = 0; return; }
       this.rafId = requestAnimationFrame(tick);
+
+      if (this.isLowSpec) {
+        const isKioskMoving = this.kiosk.active && !this.kiosk.paused && now >= this.kiosk.manualPauseUntil && this.kiosk.mode !== 'still';
+        const isInteracting = (now - this.lastInteractAt) < 450;
+        const isAnimating = Boolean(
+          this.camTransition || this.orthoTransition || isKioskMoving || isInteracting ||
+          (this.badalRings.length > 0 && this.roleMode === 'PUBLIC') ||
+          (this.evacArrows.length && this.evacuation && this.isLayerAllowedForRole('evakuasi')) ||
+          (this.elecDots.length && this.layers.listrik && this.isLayerAllowedForRole('listrik'))
+        );
+        const minGap = isAnimating ? 42 : 120;
+        if (now - this.lastRenderAt < minGap) return;
+        this.lastRenderAt = now;
+      }
+
       const dt = Math.min(0.05, (now - this.lastFrameTime) / 1000);
       this.lastFrameTime = now;
 

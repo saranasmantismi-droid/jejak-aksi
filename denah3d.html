@@ -1034,6 +1034,9 @@ class UnifiedMapEngine {
     this.utilityDraw = null; // { jenis, nama, warna, tebal, aras, pts: [] }
     this.sikuOtomatis = true;
     this.isTouchDevice = window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : false;
+    this.isLowSpec = document.documentElement.classList.contains('low-spec-device');
+    this.lastRenderAt = 0;
+    this.lastInteractAt = 0;
     this.raycaster = new THREE.Raycaster();
     this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.boundResize = () => this.resize();
@@ -1081,18 +1084,19 @@ class UnifiedMapEngine {
       this.canvas.id = 'unified-three-canvas';
       this.canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none;user-select:none;-webkit-user-select:none;';
 
+      this.isLowSpec = document.documentElement.classList.contains('low-spec-device');
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
-        antialias: true,
+        antialias: !this.isLowSpec,
         alpha: false,
-        preserveDrawingBuffer: true,
-        powerPreference: 'high-performance'
+        preserveDrawingBuffer: false,
+        powerPreference: this.isLowSpec ? 'low-power' : 'high-performance'
       });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.setPixelRatio(this.isLowSpec ? 1 : Math.min(window.devicePixelRatio || 1, 2));
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMapping = this.isLowSpec ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.06;
-      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.enabled = !this.isLowSpec;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
       // Dual Cameras
@@ -1168,6 +1172,9 @@ class UnifiedMapEngine {
       this.orbit3D.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 
       this.applyCameraControlRules();
+      const markInteract = () => { this.lastInteractAt = performance.now(); };
+      this.orbit2D.addEventListener('change', markInteract);
+      this.orbit3D.addEventListener('change', markInteract);
 
       // TransformControls (locked Y!)
       this.transform = new TransformControls(this.activeCam, this.canvas);
@@ -1186,7 +1193,8 @@ class UnifiedMapEngine {
 
       // Hover tooltip & live draw badge
       this.tooltipEl = document.createElement('div');
-      this.tooltipEl.style.cssText = 'position:fixed;z-index:120;pointer-events:none;display:none;background:rgba(15,23,42,0.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#f8fafc;padding:8px 12px;border-radius:12px;font-size:11.5px;line-height:1.4;max-width:250px;box-shadow:0 12px 30px rgba(0,0,0,0.32),inset 0 1px 0 rgba(255,255,255,0.22);border:1px solid rgba(255,255,255,0.16);';
+      const tipBlur = this.isLowSpec ? 'background:rgba(15,23,42,0.96);' : 'background:rgba(15,23,42,0.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);';
+      this.tooltipEl.style.cssText = `position:fixed;z-index:120;pointer-events:none;display:none;${tipBlur}color:#f8fafc;padding:8px 12px;border-radius:12px;font-size:11.5px;line-height:1.4;max-width:250px;box-shadow:0 12px 30px rgba(0,0,0,0.32),inset 0 1px 0 rgba(255,255,255,0.22);border:1px solid rgba(255,255,255,0.16);`;
       document.body.appendChild(this.tooltipEl);
 
       this.drawBadgeEl = document.createElement('div');
@@ -1273,7 +1281,7 @@ class UnifiedMapEngine {
     const h = Math.max(120, this.hostEl.clientHeight || 360);
     const aspect = w / h;
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.isLowSpec ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, false);
 
     this.perspCam.aspect = aspect;
@@ -3557,6 +3565,21 @@ class UnifiedMapEngine {
     const tick = (now) => {
       if (this.hidden) { this.rafId = 0; return; }
       this.rafId = requestAnimationFrame(tick);
+
+      if (this.isLowSpec) {
+        const isKioskMoving = this.kiosk.active && !this.kiosk.paused && now >= this.kiosk.manualPauseUntil && this.kiosk.mode !== 'still';
+        const isInteracting = (now - this.lastInteractAt) < 450;
+        const isAnimating = Boolean(
+          this.camTransition || this.orthoTransition || isKioskMoving || isInteracting ||
+          (this.badalRings.length > 0 && this.roleMode === 'PUBLIC') ||
+          (this.evacArrows.length && this.evacuation && this.isLayerAllowedForRole('evakuasi')) ||
+          (this.elecDots.length && this.layers.listrik && this.isLayerAllowedForRole('listrik'))
+        );
+        const minGap = isAnimating ? 42 : 120;
+        if (now - this.lastRenderAt < minGap) return;
+        this.lastRenderAt = now;
+      }
+
       const dt = Math.min(0.05, (now - this.lastFrameTime) / 1000);
       this.lastFrameTime = now;
 
