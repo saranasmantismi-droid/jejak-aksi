@@ -874,13 +874,26 @@ function normalizePetugasPermissions(raw) {
 function sanitizeMapDataForRole(rawData, roleMode, perms) {
   if (!rawData || typeof rawData !== 'object') return rawData;
   if (roleMode === 'MANAGER') return rawData;
-  const p = normalizePetugasPermissions(perms);
   const stripNotes = (item) => {
     if (!item || typeof item !== 'object') return item;
     const copy = clone(item);
     delete copy.catatanInternal;
     return copy;
   };
+  // Mode PUBLIC: KHUSUS denah pembagian tugas petugas — nol utilitas sensitif, nol CCTV/K3/POI/evakuasi
+  if (roleMode === 'PUBLIC') {
+    return {
+      ...rawData,
+      objects: Array.isArray(rawData.objects) ? rawData.objects.map(stripNotes) : [],
+      decor: Array.isArray(rawData.decor) ? rawData.decor.map(stripNotes) : [],
+      utilityMap: { jalur: [], titik: [] },
+      k3: [],
+      cctv: [],
+      poi: [],
+      laluan: []
+    };
+  }
+  const p = normalizePetugasPermissions(perms);
   const utilAllowed = new Set();
   if (p.air) utilAllowed.add('air');
   if (p.sound) utilAllowed.add('sound');
@@ -940,6 +953,46 @@ class UnifiedMapEngine {
     this.gridStep = 1.0;
     this.xray = false;
     this.evacuation = false;
+    this.exploded = false;
+    this.themeMode = 'light'; // 'light' | 'dark'
+    this.sunHour = 10; // 6..22 (WIB)
+    this.hemiLight = null;
+    this.sunLight = null;
+    this.rimLight = null;
+    this.grassMat = null;
+    this.yardMat = null;
+    this.fenceEdgeMat = null;
+    this.lastCompassDeg = null;
+    this.orthoTransition = null;
+    this.badalRings = [];
+    this.nightGlowMats = [];
+    this.kiosk = {
+      active: false,
+      mode: 'auto',      // 'auto' | 'orbit' | 'tour' | 'still'
+      phase: 'orbit',    // 'orbit' | 'dive_in' | 'tour' | 'pull_back'
+      paused: false,
+      speed: 1,
+      manualPauseUntil: 0,
+      orbitYaw: -0.22,
+      orbitElev: 0.68,
+      orbitDist: 102,
+      orbitStartAt: 0,
+      spotlightIdx: 0,
+      spotlightTimer: 0,
+      tourStops: [],
+      tourCurve: null,
+      tourProgress: 0,
+      tourStopIdx: 0,
+      tourDwell: 0,
+      tourStopTs: [],
+      tourDuration: 36,
+      transT: 0,
+      transFromPos: null,
+      transFromTgt: null,
+      transFromFov: 40,
+      lastEmitAt: 0,
+      lastSpotlightId: ''
+    };
 
     this.layers = {
       bangunan3d: true,
@@ -1007,6 +1060,8 @@ class UnifiedMapEngine {
     this.gK3 = new THREE.Group();
     this.gPoi = new THREE.Group();
     this.gEvac = new THREE.Group();
+    this.gExplodeGuides = new THREE.Group();
+    this.gBadalPulses = new THREE.Group();
     this.gSelection = new THREE.Group();
     this.gDrawPreview = new THREE.Group();
     this.xrayMats = [];
@@ -1052,7 +1107,8 @@ class UnifiedMapEngine {
       this.activeCam = this.viewMode === '2D' ? this.orthoCam : this.perspCam;
 
       // Lighting
-      this.scene.add(new THREE.HemisphereLight('#f4faff', '#638f47', 1.25));
+      this.hemiLight = new THREE.HemisphereLight('#f4faff', '#638f47', 1.25);
+      this.scene.add(this.hemiLight);
       const sun = new THREE.DirectionalLight('#fff6e5', 1.28);
       sun.position.set(48, 86, 56);
       sun.castShadow = true;
@@ -1065,15 +1121,16 @@ class UnifiedMapEngine {
       sun.shadow.camera.top = sb;
       sun.shadow.camera.bottom = -sb;
       sun.shadow.bias = -0.0006;
+      this.sunLight = sun;
       this.scene.add(sun);
 
-      const rim = new THREE.DirectionalLight('#c4e0ff', 0.42);
-      rim.position.set(-55, 36, -50);
-      this.scene.add(rim);
+      this.rimLight = new THREE.DirectionalLight('#c4e0ff', 0.42);
+      this.rimLight.position.set(-55, 36, -50);
+      this.scene.add(this.rimLight);
 
       // Add groups
       this.scene.add(
-        this.gGround, this.gBuildings, this.gRoofs, this.gAreas2D, this.gOverlays,
+        this.gGround, this.gExplodeGuides, this.gBadalPulses, this.gBuildings, this.gRoofs, this.gAreas2D, this.gOverlays,
         this.gDecor,
         this.gUtils.listrik, this.gUtils.air, this.gUtils.internet, this.gUtils.cctv_kabel, this.gUtils.sound,
         this.gUtilPreview, this.gCctv, this.gK3, this.gPoi, this.gEvac,
@@ -1129,7 +1186,7 @@ class UnifiedMapEngine {
 
       // Hover tooltip & live draw badge
       this.tooltipEl = document.createElement('div');
-      this.tooltipEl.style.cssText = 'position:fixed;z-index:85;pointer-events:none;display:none;background:rgba(15,23,42,0.93);color:#f8fafc;padding:7px 10px;border-radius:10px;font-size:11px;line-height:1.35;max-width:240px;box-shadow:0 8px 24px rgba(0,0,0,0.28);border:1px solid rgba(255,255,255,0.14);';
+      this.tooltipEl.style.cssText = 'position:fixed;z-index:120;pointer-events:none;display:none;background:rgba(15,23,42,0.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#f8fafc;padding:8px 12px;border-radius:12px;font-size:11.5px;line-height:1.4;max-width:250px;box-shadow:0 12px 30px rgba(0,0,0,0.32),inset 0 1px 0 rgba(255,255,255,0.22);border:1px solid rgba(255,255,255,0.16);';
       document.body.appendChild(this.tooltipEl);
 
       this.drawBadgeEl = document.createElement('div');
@@ -1137,7 +1194,19 @@ class UnifiedMapEngine {
       document.body.appendChild(this.drawBadgeEl);
 
       // Events
-      this.canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+      this.canvas.addEventListener('pointerdown', (e) => {
+        if (this.kiosk.active && !this.kiosk.paused) {
+          this.kiosk.manualPauseUntil = performance.now() + 8000;
+          this.emitKioskState(true);
+        }
+        this.onPointerDown(e);
+      });
+      this.canvas.addEventListener('wheel', () => {
+        if (this.kiosk.active && !this.kiosk.paused) {
+          this.kiosk.manualPauseUntil = performance.now() + 8000;
+          this.emitKioskState(true);
+        }
+      }, { passive: true });
       this.canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
       this.canvas.addEventListener('pointerup', (e) => this.onPointerUp(e));
       this.canvas.addEventListener('pointercancel', () => this.onPointerCancel());
@@ -1276,15 +1345,14 @@ class UnifiedMapEngine {
 
     if (next === '2D') {
       this.scene.fog = null;
-      this.scene.background = new THREE.Color('#eef4f0');
+      this.applyAtmosphereVisuals();
       this.gGrid.visible = this.layers.grid;
       this.fitView(true);
       this.orthoCam.position.set(prevTarget.x, 140, prevTarget.z + 0.001);
       this.orbit2D.target.set(prevTarget.x, 0, prevTarget.z);
       this.orthoCam.lookAt(prevTarget.x, 0, prevTarget.z);
     } else {
-      this.scene.fog = new THREE.Fog('#d9eefc', 220, 460);
-      this.scene.background = new THREE.Color(KONFIG_SEKOLAH.warnaLangit);
+      this.applyAtmosphereVisuals();
       this.gGrid.visible = this.layers.grid;
       if (this.toolMode === 'draw_area' || this.toolMode === 'draw_building') {
         this.setToolMode('select');
@@ -1311,8 +1379,8 @@ class UnifiedMapEngine {
   setToolMode(mode) {
     const allowed = new Set(['select', 'translate', 'scale', 'rotate', 'draw_area', 'draw_building', 'draw_utility']);
     let next = allowed.has(mode) ? mode : 'select';
-    // Guard read-only penuh untuk PETUGAS
-    if (this.roleMode === 'PETUGAS' && next !== 'select') next = 'select';
+    // Guard read-only penuh untuk PETUGAS & PUBLIC
+    if (this.roleMode !== 'MANAGER' && next !== 'select') next = 'select';
     this.toolMode = next;
 
     // Smart Auto-Switch ke Mode 2D saat mulai menggambar
@@ -1333,14 +1401,19 @@ class UnifiedMapEngine {
   }
 
   setColorMode(mode) {
-    this.colorMode = mode === 'STATUS' ? 'STATUS' : 'STAFF';
+    if (this.roleMode === 'PUBLIC') {
+      this.colorMode = 'STAFF';
+    } else {
+      this.colorMode = mode === 'STATUS' ? 'STATUS' : 'STAFF';
+    }
     this.rebuildAll();
   }
 
   isLayerAllowedForRole(key) {
     if (this.roleMode === 'MANAGER') return true;
-    const p = this.petugasPermissions;
     if (key === 'kebersihan' || key === 'bangunan3d' || key === 'area2d' || key === 'labels' || key === 'grid' || key === 'decor') return true;
+    if (this.roleMode === 'PUBLIC') return false;
+    const p = this.petugasPermissions;
     if (key === 'air') return Boolean(p.air);
     if (key === 'sound') return Boolean(p.sound);
     if (key === 'k3') return Boolean(p.k3);
@@ -1354,7 +1427,7 @@ class UnifiedMapEngine {
   }
 
   enforcePermissionOnLayers() {
-    if (this.roleMode !== 'PETUGAS') return;
+    if (this.roleMode === 'MANAGER') return;
     ['listrik', 'air', 'internet', 'cctv_kabel', 'sound', 'cctv', 'fovCctv', 'k3', 'poi'].forEach((k) => {
       if (!this.isLayerAllowedForRole(k)) this.layers[k] = false;
     });
@@ -1401,11 +1474,17 @@ class UnifiedMapEngine {
   }
 
   setRoleMode(role) {
-    const next = role === 'MANAGER' ? 'MANAGER' : 'PETUGAS';
+    const next = role === 'MANAGER' ? 'MANAGER' : (role === 'PUBLIC' ? 'PUBLIC' : 'PETUGAS');
     this.roleMode = next;
-    if (next === 'PETUGAS') {
+    if (next !== 'MANAGER') {
       this.setToolMode('select');
       this.enforcePermissionOnLayers();
+    }
+    if (next === 'PUBLIC') {
+      this.colorMode = 'STAFF';
+    } else {
+      this.exploded = false;
+      this.resetAtmosphere();
     }
     if (this.rawData) {
       this.data = sanitizeMapDataForRole(this.rawData, this.roleMode, this.petugasPermissions);
@@ -1414,7 +1493,7 @@ class UnifiedMapEngine {
   }
 
   setLayer(key, visible) {
-    if (this.roleMode === 'PETUGAS' && visible && !this.isLayerAllowedForRole(key)) {
+    if (this.roleMode !== 'MANAGER' && visible && !this.isLayerAllowedForRole(key)) {
       return; // fail-closed
     }
     if (key in this.layers) {
@@ -1456,8 +1535,614 @@ class UnifiedMapEngine {
     });
   }
 
+  getFloorGap() {
+    return this.exploded ? 5.6 : 0;
+  }
+
+  getFloorYBase(lantai) {
+    const fl = Math.max(1, Number(lantai || 1));
+    return 0.08 + (fl - 1) * (KONFIG_SEKOLAH.tinggiLantai + this.getFloorGap());
+  }
+
+  setExploded(on) {
+    this.exploded = Boolean(on);
+    this.rebuildAll();
+    this.callbacks.onExplodeChange?.(this.exploded);
+  }
+
+  setAtmosphere(themeMode = 'light', hour = 10) {
+    this.themeMode = themeMode === 'dark' ? 'dark' : 'light';
+    const clampedHour = Math.max(6, Math.min(22, Number(hour) || 10));
+    this.sunHour = clampedHour;
+    this.applyAtmosphereVisuals();
+  }
+
+  resetAtmosphere() {
+    this.themeMode = 'light';
+    this.sunHour = 10;
+    this.applyAtmosphereVisuals();
+  }
+
+  applyAtmosphereVisuals() {
+    if (!this.scene || !this.sunLight || !this.hemiLight || !this.rimLight) return;
+    const isDark = this.themeMode === 'dark';
+    const h = this.sunHour;
+
+    // Posisi matahari dinamis (06:00 Timur -> 12:00 Zenit -> 18:00 Barat -> 19-22 Bulan rendah)
+    const dayT = Math.max(0, Math.min(1, (h - 6) / 12));
+    const sunAngle = (dayT - 0.5) * Math.PI * 0.92;
+    const sx = Math.sin(sunAngle) * 86;
+    const sy = Math.max(22, Math.cos(sunAngle) * 88);
+    const sz = 42 + Math.sin(dayT * Math.PI) * 18;
+    this.sunLight.position.set(sx, sy, sz);
+
+    if (isDark) {
+      const bg = '#0B1120';
+      this.scene.background = new THREE.Color(bg);
+      this.scene.fog = this.viewMode === '3D' ? new THREE.Fog('#0B1120', 190, 420) : null;
+      this.hemiLight.color.set('#94a3b8');
+      this.hemiLight.groundColor.set('#1e293b');
+      this.hemiLight.intensity = 1.05;
+      this.sunLight.color.set('#dbeafe');
+      this.sunLight.intensity = 0.85;
+      this.rimLight.color.set('#38bdf8');
+      this.rimLight.intensity = 0.42;
+      if (this.grassMat) this.grassMat.color.set('#0f172a');
+      if (this.yardMat) this.yardMat.color.set('#1e293b');
+      if (this.fenceEdgeMat) { this.fenceEdgeMat.color.set('#64748b'); this.fenceEdgeMat.opacity = 0.5; }
+      if (this.gGrid && this.gGrid.material) {
+        const mats = Array.isArray(this.gGrid.material) ? this.gGrid.material : [this.gGrid.material];
+        mats.forEach(m => { m.opacity = 0.16; m.needsUpdate = true; });
+      }
+      if (this.renderer) this.renderer.toneMappingExposure = 1.0;
+      this.nightGlowMats.forEach(m => {
+        if (m.emissive) {
+          m.emissive.set('#1e3a5f');
+          m.emissiveIntensity = 0.24;
+        }
+      });
+    } else {
+      // Siang dinamis: pagi keemasan, siang netral, sore hangat
+      const isWarm = h <= 8.5 || h >= 16.0;
+      const isDusk = h >= 17.5;
+      const bg2D = isDusk ? '#e2e8f0' : (isWarm ? '#f4f1ea' : '#eef4f0');
+      const bg3D = isDusk ? '#cbd5e1' : (isWarm ? '#e7e5e4' : KONFIG_SEKOLAH.warnaLangit);
+      const fog3D = isDusk ? '#cbd5e1' : (isWarm ? '#ece7df' : '#d9eefc');
+      this.scene.background = new THREE.Color(this.viewMode === '2D' ? bg2D : bg3D);
+      this.scene.fog = this.viewMode === '3D' ? new THREE.Fog(fog3D, 210, 460) : null;
+      this.hemiLight.color.set(isWarm ? '#fff7ed' : '#f4faff');
+      this.hemiLight.groundColor.set(isDusk ? '#64748b' : '#638f47');
+      this.hemiLight.intensity = isDusk ? 1.05 : 1.25;
+      this.sunLight.color.set(isDusk ? '#fdba74' : (isWarm ? '#fde68a' : '#fff6e5'));
+      this.sunLight.intensity = isDusk ? 0.95 : 1.28;
+      this.rimLight.color.set('#c4e0ff');
+      this.rimLight.intensity = 0.42;
+      if (this.grassMat) this.grassMat.color.set(isDusk ? '#6f8f5c' : KONFIG_SEKOLAH.warnaRumput);
+      if (this.yardMat) this.yardMat.color.set(isDusk ? '#cbd5e1' : KONFIG_SEKOLAH.warnaHalaman);
+      if (this.fenceEdgeMat) { this.fenceEdgeMat.color.set('#0d513d'); this.fenceEdgeMat.opacity = 0.35; }
+      if (this.gGrid && this.gGrid.material) {
+        const mats = Array.isArray(this.gGrid.material) ? this.gGrid.material : [this.gGrid.material];
+        mats.forEach(m => { m.opacity = 0.24; m.needsUpdate = true; });
+      }
+      if (this.renderer) this.renderer.toneMappingExposure = 1.06;
+      this.nightGlowMats.forEach(m => {
+        if (m.emissive) {
+          m.emissive.set('#000000');
+          m.emissiveIntensity = 0;
+        }
+      });
+    }
+  }
+
+  // ===========================================================================
+  // TUR PERSPEKTIF 3D ANTAR-GEDUNG (CatmullRomCurve3) & MODE TV / KIOSK
+  // ===========================================================================
+  isPointInsideAnyBuilding(x, z, boxes, margin = 1.4) {
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (x >= b.minX - margin && x <= b.maxX + margin && z >= b.minZ - margin && z <= b.maxZ + margin) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  buildTourPlan() {
+    const objects = (this.data?.objects || []).filter(o => o && !o._deleted);
+    const bBoxes = objects
+      .filter(o => o.bentuk === 'bangunan_3d' && Number(o.lantai || 1) === 1)
+      .map(o => {
+        const hw = Math.max(0.5, (Number(o.w) || 3) / 2);
+        const hd = Math.max(0.5, (Number(o.d) || 3) / 2);
+        return { id: o.id, minX: (Number(o.x) || 0) - hw, maxX: (Number(o.x) || 0) + hw, minZ: (Number(o.z) || 0) - hd, maxZ: (Number(o.z) || 0) + hd };
+      });
+
+    // Prioritaskan area Badal, fasilitas utama & bangunan besar — 100% dinamis tanpa hardcode
+    const scored = [];
+    const usedPos = [];
+    objects.forEach((o) => {
+      const zi = this.getZoneInfoForObj(o);
+      const area = (Number(o.w) || 2) * (Number(o.d) || 2);
+      const nm = String(o.nama || '').toLowerCase();
+      let score = area * 0.4;
+      if (zi?.isBadal) score += 260;
+      if (o.jenisLain === 'masjid' || o.jenisLain === 'aula' || /masjid|aula|gor|perpus|upacara|kantin|green house|taman literasi|parkir/.test(nm)) score += 90;
+      if (o.bentuk === 'bangunan_3d') score += 22;
+      if (Number(o.lantai || 1) > 1) score -= 45;
+      if (score < 12) return;
+      scored.push({ obj: o, zi, score });
+    });
+    scored.sort((a, b) => b.score - a.score);
+
+    const picks = [];
+    for (const item of scored) {
+      const ox = Number(item.obj.x) || 0;
+      const oz = Number(item.obj.z) || 0;
+      const tooClose = usedPos.some(([px, pz]) => Math.hypot(ox - px, oz - pz) < 9.5);
+      if (tooClose && !item.zi?.isBadal) continue;
+      usedPos.push([ox, oz]);
+      picks.push(item);
+      if (picks.length >= 10) break;
+    }
+
+    if (!picks.length && objects.length) {
+      objects.slice(0, 6).forEach(o => picks.push({ obj: o, zi: this.getZoneInfoForObj(o), score: 1 }));
+    }
+
+    // Urutkan stop dengan nearest-neighbor dari tengah-selatan agar lintasan mulus
+    const ordered = [];
+    let curX = 0;
+    let curZ = 18;
+    const pool = picks.slice();
+    while (pool.length) {
+      let bestI = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < pool.length; i++) {
+        const d = Math.hypot((Number(pool[i].obj.x) || 0) - curX, (Number(pool[i].obj.z) || 0) - curZ);
+        if (d < bestD) { bestD = d; bestI = i; }
+      }
+      const next = pool.splice(bestI, 1)[0];
+      ordered.push(next);
+      curX = Number(next.obj.x) || 0;
+      curZ = Number(next.obj.z) || 0;
+    }
+
+    // Cari titik kamera koridor aman (di luar AABB bangunan, low-drone ~3.8-4.8m)
+    const stops = ordered.map(({ obj, zi }) => {
+      const tx = Number(obj.x) || 0;
+      const tz = Number(obj.z) || 0;
+      const hw = Math.max(1.5, (Number(obj.w) || 3) / 2);
+      const hd = Math.max(1.5, (Number(obj.d) || 3) / 2);
+      const dist = Math.max(7.2, Math.min(13.5, Math.max(hw, hd) + 6.0));
+      const candidates = [];
+      for (let k = 0; k < 12; k++) {
+        const ang = (k / 12) * Math.PI * 2 + Math.PI * 0.25;
+        candidates.push([tx + Math.cos(ang) * dist, tz + Math.sin(ang) * dist]);
+      }
+      let camX = tx;
+      let camZ = tz + dist;
+      let bestScore = -1e9;
+      for (const [cx, cz] of candidates) {
+        if (Math.abs(cx) > WORLD_W * 0.62 || Math.abs(cz) > WORLD_D * 0.64) continue;
+        const hit = this.isPointInsideAnyBuilding(cx, cz, bBoxes, 1.5);
+        let sc = hit ? -1000 : 100;
+        // Prefer titik yang dekat ke koridor/halaman tengah
+        sc -= Math.hypot(cx * 0.25, cz * 0.25);
+        if (sc > bestScore) { bestScore = sc; camX = cx; camZ = cz; }
+      }
+      return {
+        id: obj.id,
+        zoneId: obj.zoneId || obj.id,
+        nama: obj.nama || 'Area',
+        kategori: obj.kategori || (obj.bentuk === 'area_2d' ? 'Area' : 'Bangunan'),
+        lantai: Number(obj.lantai || 1),
+        petugas: zi?.petugas || '-',
+        coordinatorName: zi?.coordinatorName || '',
+        isBadal: Boolean(zi?.isBadal),
+        originalPetugas: zi?.originalPetugas || '',
+        color: zi?.color || obj.warna || '#10b981',
+        camPos: new THREE.Vector3(camX, obj.bentuk === 'area_2d' ? 5.2 : 4.2, camZ),
+        target: new THREE.Vector3(tx, obj.bentuk === 'area_2d' ? 0.5 : Math.min(2.6, (Number(obj.h) || 2.8) * 0.55), tz)
+      };
+    });
+
+    // Sisipkan titik hindar jika segmen antar stop memotong bangunan
+    const waypoints = [];
+    const stopTs = [];
+    stops.forEach((st, idx) => {
+      if (idx > 0) {
+        const prev = stops[idx - 1].camPos;
+        const next = st.camPos;
+        const midX = (prev.x + next.x) / 2;
+        const midZ = (prev.z + next.z) / 2;
+        const hit = this.isPointInsideAnyBuilding(midX, midZ, bBoxes, 1.3);
+        if (hit) {
+          const leftDist = Math.abs(midX - (hit.minX - 2.6));
+          const rightDist = Math.abs((hit.maxX + 2.6) - midX);
+          const upDist = Math.abs(midZ - (hit.minZ - 2.6));
+          const downDist = Math.abs((hit.maxZ + 2.6) - midZ);
+          const minD = Math.min(leftDist, rightDist, upDist, downDist);
+          let wx = midX; let wz = midZ;
+          if (minD === leftDist) wx = hit.minX - 2.6;
+          else if (minD === rightDist) wx = hit.maxX + 2.6;
+          else if (minD === upDist) wz = hit.minZ - 2.6;
+          else wz = hit.maxZ + 2.6;
+          waypoints.push(new THREE.Vector3(wx, 4.9, wz));
+        }
+      }
+      waypoints.push(st.camPos.clone());
+    });
+
+    if (waypoints.length === 1) {
+      const p = waypoints[0];
+      waypoints.push(new THREE.Vector3(p.x + 8, p.y + 1, p.z + 6));
+    }
+
+    const curve = new THREE.CatmullRomCurve3(waypoints, false, 'centripetal', 0.45);
+    // Estimasi t per stop
+    stops.forEach((st) => {
+      let bestT = 0; let bestDist = Infinity;
+      const samples = 60;
+      for (let i = 0; i <= samples; i++) {
+        const t = i / samples;
+        const pt = curve.getPoint(t);
+        const d = pt.distanceToSquared(st.camPos);
+        if (d < bestDist) { bestDist = d; bestT = t; }
+      }
+      stopTs.push(bestT);
+    });
+
+    this.kiosk.tourStops = stops;
+    this.kiosk.tourCurve = curve;
+    this.kiosk.tourStopTs = stopTs;
+    this.kiosk.tourDuration = Math.max(24, stops.length * 6.5);
+    return stops;
+  }
+
+  startKiosk(mode = 'auto') {
+    if (this.viewMode !== '3D') this.setViewMode('3D', true);
+    this.exploded = false;
+    this.rebuildAll();
+    this.buildTourPlan();
+    this.camTransition = null;
+    this.orthoTransition = null;
+
+    const k = this.kiosk;
+    k.active = true;
+    k.mode = ['auto', 'orbit', 'tour', 'still'].includes(mode) ? mode : 'auto';
+    k.paused = false;
+    k.manualPauseUntil = 0;
+    k.orbitYaw = -0.22;
+    k.orbitElev = 0.66;
+    k.orbitDist = Math.max(82, Math.min(118, WORLD_W * 1.04));
+    k.spotlightIdx = 0;
+    k.spotlightTimer = 0;
+    k.tourProgress = 0;
+    k.tourStopIdx = 0;
+    k.tourDwell = 0;
+
+    if (k.mode === 'tour') {
+      k.phase = 'dive_in';
+      k.transT = 0;
+      k.transFromPos = this.perspCam.position.clone();
+      k.transFromTgt = this.orbit3D.target.clone();
+      k.transFromFov = this.perspCam.fov;
+    } else if (k.mode === 'still') {
+      k.phase = 'orbit';
+      this.fitView(true);
+    } else {
+      k.phase = 'orbit';
+      k.orbitStartAt = performance.now();
+    }
+    this.emitKioskState(true);
+  }
+
+  startStandaloneTour() {
+    this.startKiosk('tour');
+  }
+
+  stopKiosk() {
+    if (!this.kiosk.active) return;
+    this.kiosk.active = false;
+    this.kiosk.manualPauseUntil = 0;
+    this.perspCam.fov = 40;
+    this.perspCam.updateProjectionMatrix();
+    this.callbacks.onKioskSpotlight?.('ALL');
+    this.emitKioskState(true);
+  }
+
+  setKioskMode(mode) {
+    const k = this.kiosk;
+    if (!k.active) { this.startKiosk(mode); return; }
+    k.mode = ['auto', 'orbit', 'tour', 'still'].includes(mode) ? mode : 'auto';
+    k.paused = false;
+    k.manualPauseUntil = 0;
+    if (k.mode === 'tour' && k.phase === 'orbit') {
+      this.beginDiveIn();
+    } else if (k.mode === 'orbit' && k.phase === 'tour') {
+      this.beginPullBack();
+    } else if (k.mode === 'auto' && k.phase === 'orbit') {
+      k.orbitStartAt = performance.now();
+    }
+    this.emitKioskState(true);
+  }
+
+  setKioskPaused(paused) {
+    this.kiosk.paused = Boolean(paused);
+    if (!this.kiosk.paused) this.kiosk.manualPauseUntil = 0;
+    this.emitKioskState(true);
+  }
+
+  setKioskSpeed(speed) {
+    this.kiosk.speed = Math.max(0.5, Math.min(2.0, Number(speed) || 1));
+    this.emitKioskState(true);
+  }
+
+  beginDiveIn() {
+    const k = this.kiosk;
+    if (!k.tourCurve) this.buildTourPlan();
+    k.phase = 'dive_in';
+    k.transT = 0;
+    k.tourProgress = 0;
+    k.tourStopIdx = 0;
+    k.tourDwell = 0;
+    k.transFromPos = this.perspCam.position.clone();
+    k.transFromTgt = this.orbit3D.target.clone();
+    k.transFromFov = this.perspCam.fov;
+    this.callbacks.onKioskSpotlight?.('ALL');
+    this.emitKioskState(true);
+  }
+
+  beginPullBack() {
+    const k = this.kiosk;
+    k.phase = 'pull_back';
+    k.transT = 0;
+    k.transFromPos = this.perspCam.position.clone();
+    k.transFromTgt = this.orbit3D.target.clone();
+    k.transFromFov = this.perspCam.fov;
+    this.emitKioskState(true);
+  }
+
+  stepKioskStop(delta = 1) {
+    const k = this.kiosk;
+    if (!k.tourStops.length) this.buildTourPlan();
+    if (!k.active) this.startKiosk('tour');
+    if (k.phase === 'orbit' || k.mode === 'orbit') {
+      k.spotlightIdx = (k.spotlightIdx + delta + 100) % 100;
+      k.spotlightTimer = 0;
+      this.callbacks.onKioskSpotlight?.(`STEP:${delta}`);
+      this.emitKioskState(true);
+      return;
+    }
+    const len = k.tourStops.length;
+    if (!len) return;
+    k.tourStopIdx = (k.tourStopIdx + delta + len) % len;
+    k.tourProgress = k.tourStopTs[k.tourStopIdx] || 0;
+    k.tourDwell = 0;
+    k.phase = 'tour';
+    k.manualPauseUntil = 0;
+    this.emitKioskState(true);
+  }
+
+  focusTourToObject(objId) {
+    if (!objId) return;
+    if (!this.kiosk.active) this.startKiosk('tour');
+    else this.setKioskMode('tour');
+    if (!this.kiosk.tourStops.length) this.buildTourPlan();
+    const idx = this.kiosk.tourStops.findIndex(s => String(s.id) === String(objId) || String(s.zoneId) === String(objId));
+    if (idx >= 0) {
+      this.kiosk.tourStopIdx = idx;
+      this.kiosk.tourProgress = this.kiosk.tourStopTs[idx] || 0;
+      this.kiosk.phase = 'tour';
+      this.kiosk.tourDwell = 0;
+      this.emitKioskState(true);
+    } else {
+      const obj = (this.data?.objects || []).find(o => o && (String(o.id) === String(objId) || String(o.zoneId) === String(objId)));
+      if (obj) this.focusObject(obj);
+    }
+  }
+
+  getKioskRadarSnapshot() {
+    const k = this.kiosk;
+    const pos = this.perspCam?.position || new THREE.Vector3();
+    const tgt = this.orbit3D?.target || new THREE.Vector3();
+    const buildings = (this.data?.objects || [])
+      .filter(o => o && !o._deleted && Number(o.lantai || 1) === 1)
+      .map(o => ({ x: Number(o.x) || 0, z: Number(o.z) || 0, w: Number(o.w) || 2, d: Number(o.d) || 2, flat: o.bentuk === 'area_2d' }));
+    return {
+      worldW: WORLD_W,
+      worldD: WORLD_D,
+      camX: pos.x,
+      camZ: pos.z,
+      tgtX: tgt.x,
+      tgtZ: tgt.z,
+      phase: k.phase,
+      active: k.active,
+      buildings,
+      stops: k.tourStops.map(s => ({ x: s.target.x, z: s.target.z })),
+      currentStopIdx: k.tourStopIdx
+    };
+  }
+
+  emitKioskState(force = false) {
+    if (!this.callbacks.onKioskStateChange) return;
+    const now = performance.now();
+    if (!force && now - this.kiosk.lastEmitAt < 120) return;
+    this.kiosk.lastEmitAt = now;
+    const k = this.kiosk;
+    const stop = k.tourStops[k.tourStopIdx] || null;
+    this.callbacks.onKioskStateChange({
+      active: k.active,
+      mode: k.mode,
+      phase: k.phase,
+      paused: k.paused || now < k.manualPauseUntil,
+      manualPaused: k.paused,
+      speed: k.speed,
+      stopIndex: k.tourStopIdx,
+      stopCount: k.tourStops.length,
+      stop,
+      tourProgress: k.tourProgress,
+      spotlightProgress: Math.min(1, k.spotlightTimer / 6.0),
+      radar: this.getKioskRadarSnapshot()
+    });
+  }
+
+  updateKioskCamera(dt, now) {
+    const k = this.kiosk;
+    if (!k.active || this.viewMode !== '3D') return;
+    const userTempPause = now < k.manualPauseUntil;
+    const frozen = k.paused || userTempPause || k.mode === 'still';
+
+    if (frozen) {
+      this.emitKioskState(false);
+      return;
+    }
+
+    const effDt = dt * k.speed;
+
+    if (k.phase === 'orbit') {
+      // 1 putaran penuh ~32 detik (2π / 32 rad/s), smooth tanpa konflik orbit3D
+      k.orbitYaw += effDt * ((Math.PI * 2) / 32);
+      const tgt = new THREE.Vector3(0, 1.2, 1.5);
+      const x = Math.sin(k.orbitYaw) * Math.cos(k.orbitElev) * k.orbitDist;
+      const y = Math.sin(k.orbitElev) * k.orbitDist;
+      const z = Math.cos(k.orbitYaw) * Math.cos(k.orbitElev) * k.orbitDist + 1.5;
+      this.perspCam.position.set(x, y, z);
+      this.orbit3D.target.copy(tgt);
+      this.perspCam.lookAt(tgt);
+      if (Math.abs(this.perspCam.fov - 40) > 0.1) {
+        this.perspCam.fov += (40 - this.perspCam.fov) * Math.min(1, dt * 4);
+        this.perspCam.updateProjectionMatrix();
+      }
+
+      // Spotlight petugas tiap 6 detik
+      k.spotlightTimer += effDt;
+      if (k.spotlightTimer >= 6.0) {
+        k.spotlightTimer = 0;
+        k.spotlightIdx++;
+        this.callbacks.onKioskSpotlight?.('NEXT');
+      }
+
+      // Di mode auto, setelah 1 putaran (~32s) -> Dive-In ke Tur Antar-Gedung
+      if (k.mode === 'auto' && (now - k.orbitStartAt) / 1000 >= 32 / k.speed) {
+        this.beginDiveIn();
+        return;
+      }
+      this.emitKioskState(false);
+      return;
+    }
+
+    if (k.phase === 'dive_in') {
+      if (!k.tourCurve || !k.tourStops.length) this.buildTourPlan();
+      k.transT = Math.min(1, k.transT + dt * 0.42 * k.speed);
+      const ease = 1 - Math.pow(1 - k.transT, 3);
+      const endPos = k.tourCurve.getPointAt(0);
+      const endTgt = k.tourStops[0]?.target || new THREE.Vector3();
+      this.perspCam.position.lerpVectors(k.transFromPos, endPos, ease);
+      this.orbit3D.target.lerpVectors(k.transFromTgt, endTgt, ease);
+      this.perspCam.fov = k.transFromFov + (55 - k.transFromFov) * ease;
+      this.perspCam.updateProjectionMatrix();
+      this.perspCam.lookAt(this.orbit3D.target);
+      if (k.transT >= 1) {
+        k.phase = 'tour';
+        k.tourProgress = 0;
+        k.tourStopIdx = 0;
+        k.tourDwell = 0;
+      }
+      this.emitKioskState(false);
+      return;
+    }
+
+    if (k.phase === 'tour') {
+      if (!k.tourCurve || !k.tourStops.length) { this.beginPullBack(); return; }
+      const nextStopT = k.tourStopTs[k.tourStopIdx] ?? 1;
+      const distToStopT = Math.abs(k.tourProgress - nextStopT);
+      let slowFactor = 1.0;
+      if (distToStopT < 0.045) {
+        // Ease-in/out dwell lembut di setiap perhentian (~3.2 detik)
+        if (k.tourDwell < 3.2) {
+          k.tourDwell += effDt;
+          slowFactor = 0.08;
+        } else {
+          k.tourDwell = 0;
+          if (k.tourStopIdx < k.tourStops.length - 1) k.tourStopIdx++;
+        }
+      }
+      const step = (effDt / k.tourDuration) * slowFactor;
+      k.tourProgress = Math.min(1, k.tourProgress + step);
+
+      const pos = k.tourCurve.getPointAt(k.tourProgress);
+      const stop = k.tourStops[k.tourStopIdx];
+      // Look-ahead halus ke fasad stop aktif (tanpa head-bobbing)
+      const lookAheadPt = k.tourCurve.getPointAt(Math.min(1, k.tourProgress + 0.04));
+      const desiredTgt = stop ? stop.target.clone().lerp(lookAheadPt, 0.22) : lookAheadPt;
+
+      this.perspCam.position.lerp(pos, Math.min(1, dt * 6));
+      this.orbit3D.target.lerp(desiredTgt, Math.min(1, dt * 3.2));
+      if (Math.abs(this.perspCam.fov - 55) > 0.1) {
+        this.perspCam.fov += (55 - this.perspCam.fov) * Math.min(1, dt * 3);
+        this.perspCam.updateProjectionMatrix();
+      }
+      this.perspCam.lookAt(this.orbit3D.target);
+
+      if (k.tourProgress >= 0.998) {
+        if (k.mode === 'tour') {
+          // Ulangi tur dari awal
+          k.tourProgress = 0;
+          k.tourStopIdx = 0;
+          k.tourDwell = 0;
+        } else {
+          this.beginPullBack();
+        }
+      }
+      this.emitKioskState(false);
+      return;
+    }
+
+    if (k.phase === 'pull_back') {
+      k.transT = Math.min(1, k.transT + dt * 0.42 * k.speed);
+      const ease = 1 - Math.pow(1 - k.transT, 3);
+      const endTgt = new THREE.Vector3(0, 1.2, 1.5);
+      const endPos = new THREE.Vector3(
+        Math.sin(k.orbitYaw) * Math.cos(k.orbitElev) * k.orbitDist,
+        Math.sin(k.orbitElev) * k.orbitDist,
+        Math.cos(k.orbitYaw) * Math.cos(k.orbitElev) * k.orbitDist + 1.5
+      );
+      this.perspCam.position.lerpVectors(k.transFromPos, endPos, ease);
+      this.orbit3D.target.lerpVectors(k.transFromTgt, endTgt, ease);
+      this.perspCam.fov = k.transFromFov + (40 - k.transFromFov) * ease;
+      this.perspCam.updateProjectionMatrix();
+      this.perspCam.lookAt(this.orbit3D.target);
+      if (k.transT >= 1) {
+        k.phase = 'orbit';
+        k.orbitStartAt = performance.now();
+        k.spotlightTimer = 0;
+      }
+      this.emitKioskState(false);
+    }
+  }
+
+  resetCompass() {
+    if (this.viewMode === '2D') {
+      this.fitView(false);
+      return;
+    }
+    const tgt = this.orbit3D.target.clone();
+    const off = this.perspCam.position.clone().sub(tgt);
+    const dist = Math.max(24, off.length());
+    const elev = Math.max(0.35, Math.min(1.25, Math.asin(Math.max(-1, Math.min(1, off.y / dist)))));
+    const pos = new THREE.Vector3(tgt.x, tgt.y + Math.sin(elev) * dist, tgt.z + Math.cos(elev) * dist);
+    this.camTransition = {
+      startPos: this.perspCam.position.clone(),
+      endPos: pos,
+      startTgt: tgt.clone(),
+      endTgt: tgt.clone(),
+      t: 0
+    };
+  }
+
   setEvacuation(on) {
-    if (this.roleMode === 'PETUGAS' && on && !this.isLayerAllowedForRole('evakuasi')) {
+    if (this.roleMode !== 'MANAGER' && on && !this.isLayerAllowedForRole('evakuasi')) {
       this.evacuation = false;
     } else {
       this.evacuation = Boolean(on);
@@ -1532,6 +2217,10 @@ class UnifiedMapEngine {
   }
 
   getOverlayColor(obj, zi) {
+    if (this.roleMode === 'PUBLIC') {
+      if (!zi) return obj.warna || '#94a3b8';
+      return zi.color || obj.warna || '#94a3b8';
+    }
     const isPetugas = this.roleMode === 'PETUGAS';
     if (isPetugas) {
       if (!zi) return '#cbd5e1';
@@ -1555,26 +2244,29 @@ class UnifiedMapEngine {
   // =============================================================================
   buildGroundAndFence() {
     clearGroup(this.gGround);
+    this.grassMat = new THREE.MeshStandardMaterial({ color: KONFIG_SEKOLAH.warnaRumput, roughness: 0.96 });
     const grass = new THREE.Mesh(
       new THREE.PlaneGeometry(420, 340),
-      new THREE.MeshStandardMaterial({ color: KONFIG_SEKOLAH.warnaRumput, roughness: 0.96 })
+      this.grassMat
     );
     grass.rotation.x = -Math.PI / 2;
     grass.position.y = -0.14;
     grass.receiveShadow = true;
     this.gGround.add(grass);
 
+    this.yardMat = new THREE.MeshStandardMaterial({ color: KONFIG_SEKOLAH.warnaHalaman, roughness: 0.92 });
     const yard = new THREE.Mesh(
       new THREE.BoxGeometry(WORLD_W + 4, 0.22, WORLD_D + 4),
-      new THREE.MeshStandardMaterial({ color: KONFIG_SEKOLAH.warnaHalaman, roughness: 0.92 })
+      this.yardMat
     );
     yard.position.set(0, -0.05, 0);
     yard.receiveShadow = true;
     this.gGround.add(yard);
 
+    this.fenceEdgeMat = new THREE.LineBasicMaterial({ color: '#0d513d', transparent: true, opacity: 0.35 });
     const edge = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(WORLD_W + 4.3, 0.24, WORLD_D + 4.3)),
-      new THREE.LineBasicMaterial({ color: '#0d513d', transparent: true, opacity: 0.35 })
+      this.fenceEdgeMat
     );
     edge.position.set(0, 0.02, 0);
     this.gGround.add(edge);
@@ -1661,11 +2353,14 @@ class UnifiedMapEngine {
     clearGroup(this.gRoofs);
     clearGroup(this.gAreas2D);
     clearGroup(this.gDecor);
+    clearGroup(this.gExplodeGuides);
     this.pickables = [];
     this.meshById.clear();
     this.xrayMats = [];
+    this.nightGlowMats = [];
 
     const tL = KONFIG_SEKOLAH.tinggiLantai;
+    const gap = this.getFloorGap();
     const objects = Array.isArray(this.data.objects) ? this.data.objects : [];
 
     // 1) Render setiap objek berdasarkan SKEMA TUNGGAL (bangunan_3d vs area_2d)
@@ -1678,7 +2373,7 @@ class UnifiedMapEngine {
       const d = Math.max(0.5, Number(obj.d) || 3);
       const isFlat = obj.bentuk === 'area_2d';
       const h = isFlat ? Math.max(0.14, Math.min(0.8, Number(obj.h) || 0.22)) : Math.max(1.0, Number(obj.h) || 2.9);
-      const yBase = isFlat ? 0.08 + (lantai - 1) * tL : (lantai - 1) * tL + 0.08;
+      const yBase = this.getFloorYBase(lantai);
       const zi = this.getZoneInfoForObj(obj);
       const isVisibleFilter = !zi || zi.visible !== false;
 
@@ -1755,6 +2450,11 @@ class UnifiedMapEngine {
           const matTop = new THREE.MeshStandardMaterial({ color: zi ? this.getOverlayColor(obj, zi) : accentColor, roughness: 0.72 });
           const matBot = new THREE.MeshStandardMaterial({ color: '#c8ccc7', roughness: 0.9 });
           [matSide, matFront, matTop].forEach((m) => this.xrayMats.push({ mat: m, baseOpacity: 1, baseTransparent: false }));
+          this.nightGlowMats.push(matFront);
+          if (this.themeMode === 'dark') {
+            matFront.emissive.set('#1e3a5f');
+            matFront.emissiveIntensity = 0.24;
+          }
           const mats = arah === 'x'
             ? [matSide, matSide, matTop, matBot, matFront, matFront]
             : [matFront, matFront, matTop, matBot, matSide, matSide];
@@ -1773,10 +2473,19 @@ class UnifiedMapEngine {
         }
 
         if (!isVisibleFilter) {
+          const dimOpacity = this.roleMode === 'PUBLIC' ? 0.28 : 0.2;
           grp.traverse((ch) => {
             if (ch.isMesh && ch.material) {
               const ms = Array.isArray(ch.material) ? ch.material : [ch.material];
-              ms.forEach((m) => { m.transparent = true; m.opacity = 0.2; });
+              ms.forEach((m) => {
+                m.transparent = true;
+                m.opacity = dimOpacity;
+                if (this.roleMode === 'PUBLIC' && m.color) {
+                  const hsl = {};
+                  m.color.getHSL(hsl);
+                  m.color.setHSL(hsl.h, hsl.s * 0.18, Math.min(0.82, hsl.l * 0.9 + 0.08));
+                }
+              });
             }
           });
         }
@@ -1804,8 +2513,32 @@ class UnifiedMapEngine {
         const rw = maxX - minX + 0.9;
         const rd = maxZ - minZ + 0.9;
         const roof = this.buildGableRoof(rw, rd, KONFIG_SEKOLAH.tinggiAtap, blok.warnaAtap, blok.arah || 'x');
-        roof.position.set((minX + maxX) / 2, maxL * tL + 0.08, (minZ + maxZ) / 2);
+        const roofBaseY = (maxL - 1) * (tL + gap) + tL + 0.08 + (gap > 0 ? gap * 0.45 : 0);
+        roof.position.set((minX + maxX) / 2, roofBaseY, (minZ + maxZ) / 2);
         this.gRoofs.add(roof);
+
+        // Garis pandu putus-putus vertikal saat Exploded Floor View aktif
+        if (this.exploded && maxL >= 2) {
+          const guideMat = new THREE.LineDashedMaterial({
+            color: this.themeMode === 'dark' ? '#94a3b8' : '#475569',
+            dashSize: 0.55,
+            gapSize: 0.45,
+            transparent: true,
+            opacity: 0.65
+          });
+          const corners = [
+            [minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]
+          ];
+          corners.forEach(([cx, cz]) => {
+            const gGeo = new THREE.BufferGeometry().setFromPoints([
+              new THREE.Vector3(cx, 0.2, cz),
+              new THREE.Vector3(cx, roofBaseY, cz)
+            ]);
+            const ln = new THREE.Line(gGeo, guideMat);
+            ln.computeLineDistances();
+            this.gExplodeGuides.add(ln);
+          });
+        }
       });
     }
 
@@ -1828,6 +2561,8 @@ class UnifiedMapEngine {
   rebuildOverlaysAndLabels() {
     clearGroup(this.gOverlays);
     clearGroup(this.gLabels);
+    clearGroup(this.gBadalPulses);
+    this.badalRings = [];
     this.labelSprites = [];
     if (!this.data) return;
 
@@ -1847,7 +2582,27 @@ class UnifiedMapEngine {
       const w = Math.max(0.5, Number(obj.w) || 3);
       const d = Math.max(0.5, Number(obj.d) || 3);
       const h = isFlat ? Math.max(0.14, Math.min(0.8, Number(obj.h) || 0.22)) : Math.max(1.0, Number(obj.h) || 2.9);
-      const yTop = isFlat ? 0.08 + h + (lantai - 1) * tL : (lantai - 1) * tL + h + 0.08 + (obj._source !== 'blok' ? 0.9 : 0);
+      const yBase = this.getFloorYBase(lantai);
+      const yTop = isFlat ? yBase + h : yBase + h + (obj._source !== 'blok' ? 0.9 : 0);
+
+      // Pulse Ring Badal lembut di dasar bangunan / area saat mode PUBLIC
+      if (this.roleMode === 'PUBLIC' && zi && zi.isBadal && isVisible) {
+        const innerR = Math.max(0.8, Math.min(w, d) * 0.42);
+        const outerR = innerR + 0.42;
+        const rMat = new THREE.MeshBasicMaterial({
+          color: '#a78bfa',
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false
+        });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(innerR, outerR, 36), rMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(Number(obj.x) || 0, yBase + (isFlat ? 0.28 : 0.14), Number(obj.z) || 0);
+        ring.renderOrder = 21;
+        this.gBadalPulses.add(ring);
+        this.badalRings.push({ mesh: ring, mat: rMat, phase: (Number(obj.x) || 0) * 0.25 });
+      }
 
       // Overlay warna plotting petugas / status di atas bangunan 3D (termasuk di Mode 2D)
       if (zi && !isFlat) {
@@ -1870,8 +2625,8 @@ class UnifiedMapEngine {
         cap.add(border);
       }
 
-      // Badge kendala (!) atau badal (↺)
-      if (zi && (zi.kendala > 0 || zi.isBadal) && (this.roleMode !== 'PETUGAS' || this.petugasScope === 'ALL' || zi.isMine)) {
+      // Badge kendala (!) atau badal (↺) — disembunyikan total pada mode PUBLIC
+      if (this.roleMode !== 'PUBLIC' && zi && (zi.kendala > 0 || zi.isBadal) && (this.roleMode !== 'PETUGAS' || this.petugasScope === 'ALL' || zi.isMine)) {
         const ikon = zi.kendala > 0 ? '!' : '↺';
         const warna = zi.kendala > 0 ? '#dc2626' : '#7c3aed';
         const sp = buatSpriteIkon(ikon, warna, is2D ? 0.68 : 0.75, '#fef08a');
@@ -1884,7 +2639,7 @@ class UnifiedMapEngine {
       if (showLabel && (w >= 1.6 || d >= 1.6)) {
         const shortStaff = zi?.petugas && zi.petugas !== '-' ? zi.petugas.replace(/^Bapak\s+|^Ibu\s+/i, '').split(' ')[0] : '';
         const bgCol = zi ? this.getOverlayColor(obj, zi) : (isFlat ? '#334155' : '#0f172a');
-        const sub = (is2D && shortStaff) ? `${zi.isBadal ? '🔄 ' : ''}${shortStaff}` : '';
+        const sub = (is2D && shortStaff) ? `${(this.roleMode !== 'PUBLIC' && zi.isBadal) ? '🔄 ' : ''}${shortStaff}` : '';
         const scaleLbl = Math.max(0.46, Math.min(0.82, Math.min(w, d) * 0.14));
         const sp = buatSpriteLabel(obj.nama, bgCol, '#ffffff', scaleLbl, sub);
         sp.position.set(obj.x, yTop + (is2D ? 4.2 : 1.75), obj.z);
@@ -2236,15 +2991,21 @@ class UnifiedMapEngine {
     if (!obj) return;
     const tx = Number(obj.x) || 0;
     const tz = Number(obj.z) || 0;
+    const fl = Number(obj.lantai || 1);
+    const ty = this.getFloorYBase(fl) + (obj.bentuk === 'area_2d' ? 0.4 : 1.4);
     if (this.viewMode === '2D') {
-      this.orthoCam.position.set(tx, 140, tz + 0.001);
-      this.orbit.target.set(tx, 0, tz);
-      this.orthoCam.zoom = Math.max(1.8, Math.min(3.5, this.orthoCam.zoom));
-      this.orthoCam.updateProjectionMatrix();
-      this.orbit.update();
-      this.updateLabelDensity();
+      const targetZoom = Math.max(1.85, Math.min(3.5, this.orthoCam.zoom || 1.85));
+      this.orthoTransition = {
+        startX: this.orbit2D.target.x,
+        startZ: this.orbit2D.target.z,
+        startZoom: this.orthoCam.zoom || 1,
+        endX: tx,
+        endZ: tz,
+        endZoom: targetZoom,
+        t: 0
+      };
     } else {
-      const target = new THREE.Vector3(tx, Math.max(1, (obj.lantai - 1) * KONFIG_SEKOLAH.tinggiLantai + 1), tz);
+      const target = new THREE.Vector3(tx, ty, tz);
       const pos = new THREE.Vector3(tx + 12, target.y + 15, tz + 19);
       this.camTransition = { startPos: this.perspCam.position.clone(), endPos: pos, startTgt: this.orbit.target.clone(), endTgt: target, t: 0 };
     }
@@ -2305,7 +3066,7 @@ class UnifiedMapEngine {
     const d = Math.max(0.5, Number(o.d) || 3) + 0.35;
     const isFlat = o.bentuk === 'area_2d';
     const h = isFlat ? 0.45 : Math.max(1.0, Number(o.h) || 2.9) + 0.35;
-    const yBase = (Number(o.lantai || 1) - 1) * KONFIG_SEKOLAH.tinggiLantai + 0.08;
+    const yBase = this.getFloorYBase(o.lantai || 1);
     const edge = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d)),
       new THREE.LineBasicMaterial({ color: '#facc15', depthTest: false, transparent: true, opacity: 1 })
@@ -2318,7 +3079,7 @@ class UnifiedMapEngine {
 
   attachTransformForSelection() {
     if (!this.transform) return;
-    if (this.roleMode === 'PETUGAS' || !this.selectedMeta?.mesh || !['translate', 'scale', 'rotate'].includes(this.toolMode)) {
+    if (this.roleMode !== 'MANAGER' || !this.selectedMeta?.mesh || !['translate', 'scale', 'rotate'].includes(this.toolMode)) {
       this.transform.detach();
       return;
     }
@@ -2522,12 +3283,19 @@ class UnifiedMapEngine {
     let html = '';
     if (m.tipe === 'object') {
       const zi = m.zoneInfo;
-      html = `<strong>${this.esc(m.ref.nama)}</strong><div style="opacity:.85;">${m.ref.bentuk === 'area_2d' ? 'Area 2D Datar' : `Bangunan 3D • Lt.${m.ref.lantai}`} • ${Number(m.ref.w).toFixed(1)}×${Number(m.ref.d).toFixed(1)}m</div>`;
-      if (zi) html += `<div style="margin-top:2px;color:#86efac;">🧹 ${this.esc(zi.petugas)} • ${this.esc(zi.status)}${zi.isBadal ? ' (Badal)' : ''}</div>`;
-      if (zi?.kendala > 0) html += `<div style="color:#fca5a5;">⚠ ${zi.kendala} kendala terbuka</div>`;
+      html = `<strong>${this.esc(m.ref.nama)}</strong><div style="opacity:.85;">${m.ref.bentuk === 'area_2d' ? 'Area 2D Datar' : `Bangunan 3D • Lt.${m.ref.lantai}`}</div>`;
+      if (this.roleMode === 'PUBLIC') {
+        if (zi) {
+          html += `<div style="margin-top:3px;color:#86efac;">👤 ${this.esc(zi.petugas || '-')}</div>`;
+          if (zi.coordinatorName) html += `<div style="opacity:.85;">Koordinator: ${this.esc(zi.coordinatorName)}</div>`;
+        }
+      } else {
+        if (zi) html += `<div style="margin-top:2px;color:#86efac;">🧹 ${this.esc(zi.petugas)} • ${this.esc(zi.status)}${zi.isBadal ? ' (Badal)' : ''}</div>`;
+        if (zi?.kendala > 0) html += `<div style="color:#fca5a5;">⚠ ${zi.kendala} kendala terbuka</div>`;
+      }
     } else if (m.tipe === 'decor') {
       const nm = m.ref.label || m.ref.nama || m.ref.jenis;
-      const hint = this.roleMode === 'PETUGAS' ? 'Klik untuk lihat detail' : 'Klik untuk geser/ubah';
+      const hint = this.roleMode !== 'MANAGER' ? 'Mode lihat saja' : 'Klik untuk geser/ubah';
       html = `<strong>${this.esc(nm)}</strong><div style="opacity:.85;">Aset: ${this.esc(m.ref.jenis)} • ${hint}</div>`;
     } else if (m.tipe === 'utility_line') {
       const mj = JENIS_UTILITAS[m.ref.jenis] || JENIS_UTILITAS.listrik;
@@ -2618,7 +3386,7 @@ class UnifiedMapEngine {
     const meshes = this.pickables.filter((p) => p.mesh.visible && p.mesh.parent?.visible !== false && p.mesh.parent?.parent?.visible !== false).map((p) => p.mesh);
     const hits = this.raycaster.intersectObjects(meshes, false);
     if (!hits.length) {
-      if (this.roleMode === 'MANAGER' && this.selectedId) this.selectObjectById('');
+      if ((this.roleMode === 'MANAGER' || this.roleMode === 'PUBLIC') && this.selectedId) this.selectObjectById('');
       return;
     }
     const found = this.pickables.find((p) => p.mesh === hits[0].object);
@@ -2626,11 +3394,11 @@ class UnifiedMapEngine {
     if (found.meta.tipe === 'object') {
       this.selectObjectById(found.meta.id, false);
     } else if (found.meta.tipe === 'decor') {
-      this.selectDecorById(found.meta.id, false);
+      if (this.roleMode !== 'PUBLIC') this.selectDecorById(found.meta.id, false);
     } else if (['utility_line', 'utility_pt', 'k3', 'cctv', 'poi'].includes(found.meta.tipe)) {
       const t = found.meta.tipe;
       const r = found.meta.ref;
-      if (this.roleMode === 'PETUGAS') {
+      if (this.roleMode !== 'MANAGER') {
         if ((t === 'utility_line' || t === 'utility_pt') && !this.isLayerAllowedForRole(r.jenis)) return;
         if ((t === 'k3' || t === 'cctv' || t === 'poi') && !this.isLayerAllowedForRole(t)) return;
       }
@@ -2660,7 +3428,7 @@ class UnifiedMapEngine {
   // 7. API UTILITAS & ASET CEPAT
   // =============================================================================
   startUtilityDraw(jenis, nama, warna, tebal = 'sedang', aras = 1) {
-    if (this.roleMode === 'PETUGAS') return;
+    if (this.roleMode !== 'MANAGER') return;
     this.setLayer(jenis, true);
     this.utilityDraw = { jenis, nama: nama || JENIS_UTILITAS[jenis]?.label || 'Jalur Baru', warna: warna || JENIS_UTILITAS[jenis]?.warna || '#0ea5e9', tebal, aras: Number(aras || 1), pts: [] };
     this.setToolMode('draw_utility');
@@ -2669,7 +3437,7 @@ class UnifiedMapEngine {
   }
 
   finishUtilityDraw() {
-    if (this.roleMode === 'PETUGAS') return null;
+    if (this.roleMode !== 'MANAGER') return null;
     const ud = this.utilityDraw;
     if (!ud || ud.pts.length < 2) return null;
     const item = {
@@ -2711,7 +3479,7 @@ class UnifiedMapEngine {
   }
 
   addDecor(jenis, label = '', warna = '') {
-    if (this.roleMode === 'PETUGAS') return null;
+    if (this.roleMode !== 'MANAGER') return null;
     const c = this.orbit ? this.orbit.target : new THREE.Vector3();
     const item = {
       id: `${jenis}-${Date.now().toString().slice(-5)}`,
@@ -2800,6 +3568,43 @@ class UnifiedMapEngine {
         if (this.camTransition.t >= 1) this.camTransition = null;
       }
 
+      if (this.orthoTransition && this.viewMode === '2D') {
+        this.orthoTransition.t = Math.min(1, this.orthoTransition.t + dt * 3.0);
+        const ease = 1 - Math.pow(1 - this.orthoTransition.t, 3);
+        const nx = this.orthoTransition.startX + (this.orthoTransition.endX - this.orthoTransition.startX) * ease;
+        const nz = this.orthoTransition.startZ + (this.orthoTransition.endZ - this.orthoTransition.startZ) * ease;
+        const nzom = this.orthoTransition.startZoom + (this.orthoTransition.endZoom - this.orthoTransition.startZoom) * ease;
+        this.orthoCam.position.set(nx, 140, nz + 0.001);
+        this.orbit2D.target.set(nx, 0, nz);
+        this.orthoCam.zoom = nzom;
+        this.orthoCam.updateProjectionMatrix();
+        this.updateLabelDensity();
+        if (this.orthoTransition.t >= 1) this.orthoTransition = null;
+      }
+
+      if (this.badalRings.length) {
+        const sNow = now * 0.0038;
+        this.badalRings.forEach((b) => {
+          const wv = 0.5 + 0.5 * Math.sin(sNow + b.phase);
+          const sc = 0.92 + wv * 0.24;
+          b.mesh.scale.set(sc, sc, 1);
+          b.mat.opacity = 0.25 + (1 - wv) * 0.55;
+        });
+      }
+
+      if (this.callbacks.onCompassChange) {
+        let deg = 0;
+        if (this.viewMode === '3D' && this.perspCam && this.orbit3D) {
+          const dx = this.perspCam.position.x - this.orbit3D.target.x;
+          const dz = this.perspCam.position.z - this.orbit3D.target.z;
+          deg = Math.round(THREE.MathUtils.radToDeg(Math.atan2(dx, dz)) * 10) / 10;
+        }
+        if (this.lastCompassDeg === null || Math.abs(deg - this.lastCompassDeg) >= 0.6) {
+          this.lastCompassDeg = deg;
+          this.callbacks.onCompassChange(deg);
+        }
+      }
+
       if (this.viewMode === '2D' && Math.abs((this.orthoCam.zoom || 1) - prevZoom) > 0.08) {
         prevZoom = this.orthoCam.zoom || 1;
         this.updateLabelDensity();
@@ -2825,7 +3630,14 @@ class UnifiedMapEngine {
         });
       }
 
-      this.orbit?.update();
+      if (this.kiosk.active) {
+        this.updateKioskCamera(dt, now);
+        if (this.kiosk.paused || now < this.kiosk.manualPauseUntil || this.kiosk.mode === 'still') {
+          this.orbit?.update();
+        }
+      } else {
+        this.orbit?.update();
+      }
       this.renderer.render(this.scene, this.activeCam);
     };
     this.rafId = requestAnimationFrame(tick);
