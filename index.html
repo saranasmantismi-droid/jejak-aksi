@@ -202,6 +202,15 @@
           </div>
           <input type="range" id="pub-sun-hour-slider" min="6" max="22" step="0.5" value="10" oninput="onPublicSunSlider(this.value)" class="pub-range" />
           <div class="pub-slider-scale"><span>06:00</span><span>12:00</span><span>18:00</span><span>22:00</span></div>
+          <div class="pub-lowspec-row">
+            <div style="min-width:0">
+              <div class="pub-lowspec-title">Mode Ringan</div>
+              <div class="pub-lowspec-sub">Hemat GPU/RAM untuk tablet &amp; HP</div>
+            </div>
+            <button type="button" id="pub-lowspec-toggle" class="pub-switch" role="switch" aria-checked="false" onclick="togglePublicLowSpecMode()" title="Aktifkan atau matikan Mode Ringan">
+              <span class="pub-switch-thumb"></span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -424,21 +433,24 @@
       <!-- Backdrop Drawer Kiri Publik (HP/Tablet) -->
       <div id="pub-left-backdrop" onclick="togglePublicLeftDrawer(false)"></div>
 
-      <!-- PANEL KIRI MENGAMBANG (MODE PUBLIK): PETUGAS & FILTER LANTAI -->
+      <!-- PANEL KIRI MENGAMBANG (MODE PUBLIK): PETUGAS & DRILL-DOWN AREA -->
       <aside id="pub-left-panel" class="pub-glass no-print" aria-label="Daftar Petugas & Filter Lantai">
-        <div class="pub-lp-head">
-          <div class="pub-lp-title">Pembagian Tugas</div>
-          <div class="pub-lp-sub">Pilih petugas untuk sorotan area</div>
-          <div id="pub-left-floor-seg" class="pub-seg" role="tablist" aria-label="Filter Lantai">
-            <span id="pub-floor-indicator" class="pub-seg-indicator"></span>
-            <button type="button" onclick="setPublicFloor(0)" data-fl="0" class="is-active">Semua</button>
-            <button type="button" onclick="setPublicFloor(1)" data-fl="1">Lt.1</button>
-            <button type="button" onclick="setPublicFloor(2)" data-fl="2">Lt.2</button>
-            <button type="button" onclick="setPublicFloor(3)" data-fl="3">Lt.3</button>
+        <div id="pub-lp-view-list" class="pub-lp-view">
+          <div class="pub-lp-head">
+            <div class="pub-lp-title">Pembagian Tugas</div>
+            <div class="pub-lp-sub">Pilih petugas untuk daftar &amp; sorotan area</div>
+            <div id="pub-left-floor-seg" class="pub-seg" role="tablist" aria-label="Filter Lantai">
+              <span id="pub-floor-indicator" class="pub-seg-indicator"></span>
+              <button type="button" onclick="setPublicFloor(0)" data-fl="0" class="is-active">Semua</button>
+              <button type="button" onclick="setPublicFloor(1)" data-fl="1">Lt.1</button>
+              <button type="button" onclick="setPublicFloor(2)" data-fl="2">Lt.2</button>
+              <button type="button" onclick="setPublicFloor(3)" data-fl="3">Lt.3</button>
+            </div>
           </div>
+          <div id="pub-staff-cards-list"></div>
+          <div id="pub-left-footer" class="pub-lp-footer">Total: 0 Area • 0 Petugas</div>
         </div>
-        <div id="pub-staff-cards-list"></div>
-        <div id="pub-left-footer" class="pub-lp-footer">Total: 0 Area • 0 Petugas</div>
+        <div id="pub-lp-view-staff" class="pub-lp-view" style="display:none"></div>
       </aside>
 
       <!-- PANEL TENGAH: KANVAS TUNGGAL 2D/3D -->
@@ -558,18 +570,20 @@
           </div>
         </div>
 
-        <!-- ADAPTIVE MOBILE BOTTOM SHEET (< 768px) — 3 POSISI: PEEK | HALF | FULL -->
-        <section id="pub-mobile-sheet" class="pub-glass no-print" data-state="peek" aria-label="Panel Petugas & Detail Mobile">
+        <!-- ADAPTIVE MOBILE BOTTOM SHEET (< 768px) — SINGLE-CONTEXT DRILL-DOWN (3 STATE) -->
+        <section id="pub-mobile-sheet" class="pub-glass no-print" data-state="peek" data-view="staff_list" aria-label="Panel Petugas & Detail Mobile">
           <div class="pub-sheet-handle" id="pub-sheet-handle"><span class="pub-sheet-bar"></span></div>
-          <div class="pub-sheet-tabs">
-            <div class="pub-sheet-seg">
-              <button type="button" id="pub-ms-tab-staff" class="is-active" onclick="setPublicSheetTab('staff')">Petugas</button>
-              <button type="button" id="pub-ms-tab-detail" onclick="setPublicSheetTab('detail')">Detail Area</button>
+          <div id="pub-ms-header" class="pub-sheet-tabs">
+            <div id="pub-ms-header-left" class="pub-ms-hdr-left">
+              <div class="pub-ms-hdr-title">Pembagian Tugas</div>
+              <div id="pub-ms-hdr-sub" class="pub-ms-hdr-sub">Pilih petugas untuk melihat area</div>
             </div>
-            <button type="button" class="pub-close-btn" onclick="cyclePublicSheetState()" title="Ubah tinggi panel">↕</button>
+            <button type="button" class="pub-close-btn" onclick="cyclePublicSheetState()" title="Ubah tinggi panel" aria-label="Ubah tinggi panel">↕</button>
           </div>
-          <div class="pub-sheet-body">
-            <div id="pub-ms-staff-wrap">
+          <div id="pub-ms-mini-strip" class="pub-mini-strip" style="display:none"></div>
+          <div id="pub-ms-body" class="pub-sheet-body">
+            <!-- STATE A: DAFTAR SEMUA PETUGAS -->
+            <div id="pub-ms-state-staff-list">
               <div id="pub-ms-floor-row" class="pub-seg" style="margin-top:0;margin-bottom:8px">
                 <button type="button" data-mfl="0" onclick="setPublicFloor(0)" class="is-active">Semua</button>
                 <button type="button" data-mfl="1" onclick="setPublicFloor(1)">Lt.1</button>
@@ -578,7 +592,10 @@
               </div>
               <div id="pub-ms-staff-list" style="display:flex;flex-direction:column;gap:4px"></div>
             </div>
-            <div id="pub-ms-detail-wrap" style="display:none"></div>
+            <!-- STATE B: DAFTAR AREA PETUGAS TERPILIH -->
+            <div id="pub-ms-state-staff-detail" style="display:none"></div>
+            <!-- STATE C: DETAIL 1 AREA TERPILIH -->
+            <div id="pub-ms-state-area-detail" style="display:none"></div>
           </div>
         </section>
 

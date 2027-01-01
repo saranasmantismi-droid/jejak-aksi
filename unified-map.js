@@ -729,6 +729,7 @@ function buatSpriteLabel(teks, warnaLatar = '#0f172a', warnaTeks = '#ffffff', sk
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  mat.userData.disposeMap = true;
   const sp = new THREE.Sprite(mat);
   const worldH = (safeSub ? 1.95 : 1.4) * skala;
   sp.scale.set((c.width / c.height) * worldH, worldH, 1);
@@ -756,6 +757,7 @@ function buatSpriteIkon(simbol, warna = '#0f766e', skala = 0.85, border = '#ffff
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  mat.userData.disposeMap = true;
   const sp = new THREE.Sprite(mat);
   const s = 2.4 * skala;
   sp.scale.set(s, s, 1);
@@ -975,6 +977,7 @@ export class UnifiedMapEngine {
     this.pickables = [];
     this.meshById = new Map();
     this.decorMeshById = new Map();
+    this.overlayByObjId = new Map();
     this.labelSprites = [];
     this.evacArrows = [];
     this.elecDots = [];
@@ -987,6 +990,12 @@ export class UnifiedMapEngine {
     this.sikuOtomatis = true;
     this.isTouchDevice = window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : false;
     this.isLowSpec = document.documentElement.classList.contains('low-spec-device');
+    this.isLowTierGpu = false;
+    this.gpuRendererName = '';
+    this.needsRender = true;
+    this.renderCount = 0;
+    this.contextLost = false;
+    this.contextLostEl = null;
     this.lastRenderAt = 0;
     this.lastInteractAt = 0;
     this.raycaster = new THREE.Raycaster();
@@ -1044,12 +1053,43 @@ export class UnifiedMapEngine {
         preserveDrawingBuffer: false,
         powerPreference: this.isLowSpec ? 'low-power' : 'high-performance'
       });
-      this.renderer.setPixelRatio(this.isLowSpec ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+
+      // Deteksi GPU low-tier (PowerVR / Mali-4 / Mali-T / Adreno 3-5 / IMG / SwiftShader)
+      try {
+        const gl = this.renderer.getContext();
+        if (gl) {
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          const rName = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          this.gpuRendererName = String(rName || '');
+          this.isLowTierGpu = /PowerVR|Mali-4|Mali-T|Adreno\s*\(TM\)\s*[345]|SwiftShader|IMG/i.test(this.gpuRendererName);
+          let manualLowSpec = null;
+          try { manualLowSpec = localStorage.getItem('sim_sarpras_low_spec'); } catch {}
+          if (this.isLowTierGpu && manualLowSpec !== '0' && !this.isLowSpec) {
+            this.isLowSpec = true;
+            document.documentElement.classList.add('low-spec-device');
+          }
+        }
+      } catch {}
+
+      this.renderer.setPixelRatio(this.getTargetPixelRatio());
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = this.isLowSpec ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.06;
       this.renderer.shadowMap.enabled = !this.isLowSpec;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      // Proteksi WebGL Context Loss (penting untuk tablet RAM kecil / GPU PowerVR)
+      this.canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        this.contextLost = true;
+        this.showContextLostBanner(true);
+      }, false);
+      this.canvas.addEventListener('webglcontextrestored', () => {
+        this.contextLost = false;
+        this.showContextLostBanner(false);
+        this.rebuildAll();
+        this.requestRender();
+      }, false);
 
       // Dual Cameras
       this.perspCam = new THREE.PerspectiveCamera(40, 1.4, 0.5, 580);
@@ -1097,7 +1137,7 @@ export class UnifiedMapEngine {
       // Wajib terpisah karena OrbitControls menghitung _quat dari camera.up di constructor!
       this.orbit2D = new OrbitControls(this.orthoCam, this.canvas);
       this.orbit2D.enableDamping = true;
-      this.orbit2D.dampingFactor = 0.09;
+      this.orbit2D.dampingFactor = this.isLowSpec ? 0.22 : 0.09;
       this.orbit2D.screenSpacePanning = true;
       this.orbit2D.enableRotate = false;
       this.orbit2D.enablePan = true;
@@ -1112,7 +1152,7 @@ export class UnifiedMapEngine {
 
       this.orbit3D = new OrbitControls(this.perspCam, this.canvas);
       this.orbit3D.enableDamping = true;
-      this.orbit3D.dampingFactor = 0.09;
+      this.orbit3D.dampingFactor = this.isLowSpec ? 0.22 : 0.09;
       this.orbit3D.screenSpacePanning = true;
       this.orbit3D.enableRotate = true;
       this.orbit3D.enablePan = true;
@@ -1124,9 +1164,11 @@ export class UnifiedMapEngine {
       this.orbit3D.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 
       this.applyCameraControlRules();
-      const markInteract = () => { this.lastInteractAt = performance.now(); };
+      const markInteract = () => { this.requestRender(); };
       this.orbit2D.addEventListener('change', markInteract);
       this.orbit3D.addEventListener('change', markInteract);
+      this.orbit2D.addEventListener('start', markInteract);
+      this.orbit3D.addEventListener('start', markInteract);
 
       // TransformControls (locked Y!)
       this.transform = new TransformControls(this.activeCam, this.canvas);
@@ -1140,6 +1182,7 @@ export class UnifiedMapEngine {
       });
       this.transform.addEventListener('objectChange', () => {
         this.updateLiveDragBadge();
+        this.requestRender();
       });
       this.scene.add(this.transform.getHelper());
 
@@ -1227,13 +1270,60 @@ export class UnifiedMapEngine {
     this.orbit.update();
   }
 
+  getTargetPixelRatio() {
+    if (!this.isLowSpec) return Math.min(window.devicePixelRatio || 1, 2);
+    const w = this.hostEl?.clientWidth || window.innerWidth || 0;
+    if (this.isLowTierGpu && w > 720) return 0.85;
+    return Math.min(window.devicePixelRatio || 1, 1);
+  }
+
+  requestRender() {
+    this.needsRender = true;
+    this.lastInteractAt = performance.now();
+  }
+
+  setLowSpec(flag) {
+    this.isLowSpec = Boolean(flag);
+    if (this.renderer) {
+      this.renderer.setPixelRatio(this.getTargetPixelRatio());
+      this.renderer.shadowMap.enabled = !this.isLowSpec;
+      this.renderer.toneMapping = this.isLowSpec ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    }
+    if (this.orbit2D) this.orbit2D.dampingFactor = this.isLowSpec ? 0.22 : 0.09;
+    if (this.orbit3D) this.orbit3D.dampingFactor = this.isLowSpec ? 0.22 : 0.09;
+    if (this.isLowSpec && this.badalRings.length) {
+      this.badalRings.forEach((b) => {
+        b.mesh.scale.set(1, 1, 1);
+        b.mat.opacity = 0.62;
+      });
+    }
+    this.resize();
+    this.requestRender();
+  }
+
+  showContextLostBanner(show) {
+    if (!this.hostEl) return;
+    if (show) {
+      if (!this.contextLostEl) {
+        const el = document.createElement('div');
+        el.style.cssText = 'position:absolute;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px;text-align:center;background:rgba(15,23,42,0.88);color:#f8fafc;font-size:12px;font-weight:700;';
+        el.innerHTML = '<div>Grafis 3D sedang dipulihkan…</div><div style="font-size:10.5px;font-weight:500;opacity:0.85;max-width:260px;">Memori perangkat penuh sesaat. Tunggu sebentar atau muat ulang jika belum tampil.</div><button type="button" onclick="location.reload()" style="margin-top:4px;padding:7px 14px;border-radius:10px;border:0;background:#10b981;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">Muat Ulang</button>';
+        this.contextLostEl = el;
+      }
+      if (this.contextLostEl.parentNode !== this.hostEl) this.hostEl.appendChild(this.contextLostEl);
+      this.contextLostEl.style.display = 'flex';
+    } else if (this.contextLostEl) {
+      this.contextLostEl.style.display = 'none';
+    }
+  }
+
   resize() {
     if (!this.hostEl || !this.renderer) return;
     const w = Math.max(120, this.hostEl.clientWidth || window.innerWidth || 360);
     const h = Math.max(120, this.hostEl.clientHeight || 360);
     const aspect = w / h;
 
-    this.renderer.setPixelRatio(this.isLowSpec ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(w, h, false);
 
     this.perspCam.aspect = aspect;
@@ -1247,6 +1337,7 @@ export class UnifiedMapEngine {
     this.orthoCam.updateProjectionMatrix();
 
     this.updateLabelDensity();
+    this.requestRender();
   }
 
   computeCanonicalBounds() {
@@ -1299,6 +1390,7 @@ export class UnifiedMapEngine {
       this.orthoCam.updateProjectionMatrix();
       this.orbit2D.target.set(bounds.cx, 0, bounds.cz);
       this.orbit2D.update();
+      this.requestRender();
       return;
     }
 
@@ -1323,6 +1415,7 @@ export class UnifiedMapEngine {
     } else {
       this.camTransition = { startPos: this.perspCam.position.clone(), endPos: pos, startTgt: this.orbit3D.target.clone(), endTgt: target, t: 0 };
     }
+    this.requestRender();
   }
 
   setViewMode(mode, instant = false) {
@@ -1465,6 +1558,7 @@ export class UnifiedMapEngine {
 
   setRoleMode(role) {
     const next = role === 'MANAGER' ? 'MANAGER' : (role === 'PUBLIC' ? 'PUBLIC' : 'PETUGAS');
+    const changed = this.roleMode !== next;
     this.roleMode = next;
     if (next !== 'MANAGER') {
       this.setToolMode('select');
@@ -1472,14 +1566,18 @@ export class UnifiedMapEngine {
     }
     if (next === 'PUBLIC') {
       this.colorMode = 'STAFF';
-    } else {
+    } else if (changed) {
       this.exploded = false;
       this.resetAtmosphere();
     }
-    if (this.rawData) {
-      this.data = sanitizeMapDataForRole(this.rawData, this.roleMode, this.petugasPermissions);
+    if (changed || !this.data) {
+      if (this.rawData) {
+        this.data = sanitizeMapDataForRole(this.rawData, this.roleMode, this.petugasPermissions);
+      }
+      this.rebuildAll();
+    } else {
+      this.requestRender();
     }
-    this.rebuildAll();
   }
 
   setLayer(key, visible) {
@@ -1499,6 +1597,7 @@ export class UnifiedMapEngine {
     if (key === 'k3') this.buildK3();
     if (key === 'poi') this.buildPoi();
     if (URUTAN_JENIS_UTILITAS.includes(key)) this.buildUtilities();
+    this.requestRender();
   }
 
   setSnap(enabled, step = 1.0) {
@@ -1524,6 +1623,7 @@ export class UnifiedMapEngine {
       mat.needsUpdate = true;
     });
     if (this.visualTheme === 'GHIBLI') this.syncMaterialsForVisualTheme();
+    this.requestRender();
   }
 
   getFloorGap() {
@@ -1567,6 +1667,7 @@ export class UnifiedMapEngine {
     this.sunHour = Math.max(6, Math.min(22, Number(hour) || 10));
     this.syncMaterialsForVisualTheme();
     this.applyAtmosphereVisuals();
+    this.requestRender();
   }
 
   syncMaterialsForVisualTheme() {
@@ -2296,85 +2397,143 @@ export class UnifiedMapEngine {
     this.rebuildAll();
   }
 
-  updateZonesInfo(zoneInfos = []) {
+  updateZonesInfo(zoneInfos = [], opts = {}) {
     this.zoneLookup = new Map();
     (Array.isArray(zoneInfos) ? zoneInfos : []).forEach((zi) => {
       if (zi && zi.zoneId) this.zoneLookup.set(String(zi.zoneId), zi);
       if (zi && zi.nama) this.zoneLookup.set(`name:${normName(zi.nama)}`, zi);
     });
+    if (opts && opts.lightweight && this.meshById.size > 0) {
+      this.refreshFilterHighlightOnly();
+      return;
+    }
     this.rebuildOverlaysAndLabels();
     this.updateSelectionHighlight();
+    this.requestRender();
   }
 
   /**
-   * Pembaruan spotlight/filter ringan tanpa memanggil rebuildAll().
-   * Mengubah opacity/transparansi mesh yang sudah ada saja agar Mode TV Kiosk mulus di STB/TV low-spec.
+   * Pembaruan spotlight/filter ringan tanpa memanggil rebuildAll() ataupun rebuildOverlaysAndLabels().
+   * Mengubah opacity mesh, overlay cap, badal ring, dan visibilitas label yang sudah ada secara in-place
+   * sehingga 0 CanvasTexture baru dibuat & 0 kebocoran memori GPU di tablet low-spec.
    */
-  refreshFilterHighlightOnly() {
+  refreshFilterHighlightOnly(zoneInfos) {
+    if (Array.isArray(zoneInfos)) {
+      this.zoneLookup = new Map();
+      zoneInfos.forEach((zi) => {
+        if (zi && zi.zoneId) this.zoneLookup.set(String(zi.zoneId), zi);
+        if (zi && zi.nama) this.zoneLookup.set(`name:${normName(zi.nama)}`, zi);
+      });
+    }
     if (!this.data || !Array.isArray(this.data.objects)) return;
     const isGhibli = this.visualTheme === 'GHIBLI';
     const isXray = Boolean(this.xray);
+    const is2D = this.viewMode === '2D';
+    const visByObjId = new Map();
 
     this.data.objects.forEach((obj) => {
       if (!obj || obj._deleted) return;
-      const node = this.meshById.get(obj.id);
-      if (!node) return;
       const zi = this.getZoneInfoForObj(obj);
-      const isVisibleFilter = !zi || zi.visible !== false;
+      const isVisibleFilter = this.roleMode === 'PETUGAS'
+        ? this.isZoneMatchingPetugasFilter(zi)
+        : (!zi || zi.visible !== false);
+      visByObjId.set(obj.id, isVisibleFilter);
 
-      if (obj.bentuk === 'area_2d') {
-        const targetOp = isVisibleFilter ? (zi ? 0.68 : 0.92) : 0.14;
-        const std = node.userData?._stdMat || node.material;
-        const mats = [std, node.userData?._toonMat].filter(Boolean);
-        mats.forEach((m) => {
-          m.transparent = true;
-          m.opacity = targetOp;
-          m.needsUpdate = true;
-        });
-        node.children?.forEach((ch) => {
-          if (ch.isLineSegments && ch.material) {
-            ch.material.opacity = isVisibleFilter ? 0.92 : 0.25;
-            ch.material.needsUpdate = true;
-          }
-        });
-      } else {
-        node.traverse((ch) => {
-          if (!ch.isMesh || !ch.material) return;
-          const std = ch.userData?._stdMat || ch.material;
-          const stdArr = Array.isArray(std) ? std : [std];
-          const toonArr = ch.userData?._toonMat
-            ? (Array.isArray(ch.userData._toonMat) ? ch.userData._toonMat : [ch.userData._toonMat])
-            : [];
-          for (let i = 0; i < stdArr.length; i++) {
-            const m = stdArr[i];
-            if (!m) continue;
-            if (m.userData._origOpacity === undefined) {
-              m.userData._origOpacity = m.opacity;
-              m.userData._origTransparent = Boolean(m.transparent);
-            }
-            const baseOp = m.userData._origOpacity;
-            const baseTr = m.userData._origTransparent;
-            let nextOp = isVisibleFilter ? baseOp : 0.24;
-            let nextTr = !isVisibleFilter || baseTr;
-            if (isXray) {
-              nextOp = Math.min(nextOp, 0.28);
-              nextTr = true;
-            }
-            m.opacity = nextOp;
-            m.transparent = nextTr;
+      const node = this.meshById.get(obj.id);
+      if (node) {
+        if (obj.bentuk === 'area_2d') {
+          const targetOp = isVisibleFilter ? (zi ? 0.68 : 0.92) : 0.14;
+          const std = node.userData?._stdMat || node.material;
+          const mats = [std, node.userData?._toonMat].filter(Boolean);
+          mats.forEach((m) => {
+            m.transparent = true;
+            m.opacity = targetOp;
             m.needsUpdate = true;
-            if (isGhibli && toonArr[i]) {
-              toonArr[i].opacity = nextOp;
-              toonArr[i].transparent = nextTr;
-              toonArr[i].needsUpdate = true;
+          });
+          node.children?.forEach((ch) => {
+            if (ch.isLineSegments && ch.material) {
+              ch.material.opacity = isVisibleFilter ? 0.92 : 0.25;
+              ch.material.needsUpdate = true;
             }
-          }
-        });
+          });
+        } else {
+          node.traverse((ch) => {
+            if (!ch.isMesh || !ch.material) return;
+            const std = ch.userData?._stdMat || ch.material;
+            const stdArr = Array.isArray(std) ? std : [std];
+            const toonArr = ch.userData?._toonMat
+              ? (Array.isArray(ch.userData._toonMat) ? ch.userData._toonMat : [ch.userData._toonMat])
+              : [];
+            for (let i = 0; i < stdArr.length; i++) {
+              const m = stdArr[i];
+              if (!m) continue;
+              if (m.userData._origOpacity === undefined) {
+                m.userData._origOpacity = m.opacity;
+                m.userData._origTransparent = Boolean(m.transparent);
+              }
+              const baseOp = m.userData._origOpacity;
+              const baseTr = m.userData._origTransparent;
+              let nextOp = isVisibleFilter ? baseOp : 0.24;
+              let nextTr = !isVisibleFilter || baseTr;
+              if (isXray) {
+                nextOp = Math.min(nextOp, 0.28);
+                nextTr = true;
+              }
+              m.opacity = nextOp;
+              m.transparent = nextTr;
+              m.needsUpdate = true;
+              if (isGhibli && toonArr[i]) {
+                toonArr[i].opacity = nextOp;
+                toonArr[i].transparent = nextTr;
+                toonArr[i].needsUpdate = true;
+              }
+            }
+          });
+        }
+      }
+
+      // Perbarui cap overlay bangunan 3D secara in-place
+      const ov = this.overlayByObjId.get(obj.id);
+      if (ov && ov.cap && ov.cap.material) {
+        if (zi) {
+          ov.cap.material.color.set(this.getOverlayColor(obj, zi));
+        }
+        ov.cap.material.opacity = isVisibleFilter ? (is2D ? 0.88 : 0.72) : 0.16;
+        ov.cap.material.needsUpdate = true;
+        if (ov.border && ov.border.material) {
+          ov.border.material.color.set(zi && zi.isBadal && isVisibleFilter ? '#7c3aed' : '#ffffff');
+          ov.border.material.opacity = isVisibleFilter ? 0.92 : 0.18;
+          ov.border.material.needsUpdate = true;
+        }
       }
     });
 
-    this.rebuildOverlaysAndLabels();
+    // Perbarui ring Badal secara in-place
+    if (this.badalRings.length) {
+      this.badalRings.forEach((b) => {
+        if (b && b.mesh && b.objId !== undefined) {
+          b.mesh.visible = visByObjId.get(b.objId) !== false;
+        }
+      });
+    }
+
+    // Perbarui visibilitas label yang sudah ada secara in-place (0 CanvasTexture baru)
+    if (this.labelSprites.length) {
+      this.labelSprites.forEach((sp) => {
+        const oid = sp.userData?.objId;
+        if (oid !== undefined && visByObjId.has(oid)) {
+          sp.userData.filterVisible = visByObjId.get(oid);
+        }
+      });
+      this.updateLabelDensity();
+    }
+
     this.updateSelectionHighlight();
+    this.requestRender();
+  }
+
+  applySpotlightFilter(zoneInfos) {
+    return this.refreshFilterHighlightOnly(zoneInfos);
   }
 
   getZoneInfoForObj(obj) {
@@ -2776,6 +2935,7 @@ export class UnifiedMapEngine {
     this.syncMaterialsForVisualTheme();
     this.applyAtmosphereVisuals();
     this.attachTransformForSelection();
+    this.requestRender();
   }
 
   rebuildOverlaysAndLabels() {
@@ -2784,6 +2944,7 @@ export class UnifiedMapEngine {
     clearGroup(this.gBadalPulses);
     this.badalRings = [];
     this.labelSprites = [];
+    this.overlayByObjId = new Map();
     if (!this.data) return;
 
     const tL = KONFIG_SEKOLAH.tinggiLantai;
@@ -2806,22 +2967,23 @@ export class UnifiedMapEngine {
       const yTop = isFlat ? yBase + h : yBase + h + (obj._source !== 'blok' ? 0.9 : 0);
 
       // Pulse Ring Badal lembut di dasar bangunan / area saat mode PUBLIC
-      if (this.roleMode === 'PUBLIC' && zi && zi.isBadal && isVisible) {
+      if (this.roleMode === 'PUBLIC' && zi && zi.isBadal) {
         const innerR = Math.max(0.8, Math.min(w, d) * 0.42);
         const outerR = innerR + 0.42;
         const rMat = new THREE.MeshBasicMaterial({
           color: '#a78bfa',
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.72,
+          opacity: this.isLowSpec ? 0.62 : 0.72,
           depthWrite: false
         });
-        const ring = new THREE.Mesh(new THREE.RingGeometry(innerR, outerR, 36), rMat);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(innerR, outerR, this.isLowSpec ? 20 : 36), rMat);
         ring.rotation.x = -Math.PI / 2;
         ring.position.set(Number(obj.x) || 0, yBase + (isFlat ? 0.28 : 0.14), Number(obj.z) || 0);
         ring.renderOrder = 21;
+        ring.visible = isVisible;
         this.gBadalPulses.add(ring);
-        this.badalRings.push({ mesh: ring, mat: rMat, phase: (Number(obj.x) || 0) * 0.25 });
+        this.badalRings.push({ mesh: ring, mat: rMat, phase: (Number(obj.x) || 0) * 0.25, objId: obj.id });
       }
 
       // Overlay warna plotting petugas / status di atas bangunan 3D (termasuk di Mode 2D)
@@ -2843,6 +3005,7 @@ export class UnifiedMapEngine {
           new THREE.LineBasicMaterial({ color: zi.isBadal && isVisible ? '#7c3aed' : '#ffffff', transparent: true, opacity: isVisible ? 0.92 : 0.18, depthTest: false })
         );
         cap.add(border);
+        this.overlayByObjId.set(obj.id, { cap, border, obj });
       }
 
       // Badge kendala (!) atau badal (↺) — disembunyikan total pada mode PUBLIC
@@ -2854,16 +3017,16 @@ export class UnifiedMapEngine {
         this.gOverlays.add(sp);
       }
 
-      // Label Ruang & Petugas
-      const showLabel = this.layers.labels && isVisible && (zi || obj._source === 'lain' || obj.kategori === 'kebersihan' || is2D);
-      if (showLabel && (w >= 1.6 || d >= 1.6)) {
+      // Label Ruang & Petugas (dibuat sekali, visibilitas filter diatur in-place oleh updateLabelDensity)
+      const eligibleLabel = this.layers.labels && (zi || obj._source === 'lain' || obj.kategori === 'kebersihan' || is2D);
+      if (eligibleLabel && (w >= 1.6 || d >= 1.6)) {
         const shortStaff = zi?.petugas && zi.petugas !== '-' ? zi.petugas.replace(/^Bapak\s+|^Ibu\s+/i, '').split(' ')[0] : '';
         const bgCol = zi ? this.getOverlayColor(obj, zi) : (isFlat ? '#334155' : '#0f172a');
         const sub = (is2D && shortStaff) ? `${(this.roleMode !== 'PUBLIC' && zi.isBadal) ? '🔄 ' : ''}${shortStaff}` : '';
         const scaleLbl = Math.max(0.46, Math.min(0.82, Math.min(w, d) * 0.14));
         const sp = buatSpriteLabel(obj.nama, bgCol, '#ffffff', scaleLbl, sub);
         sp.position.set(obj.x, yTop + (is2D ? 4.2 : 1.75), obj.z);
-        sp.userData = { areaSize: w * d, hasZone: Boolean(zi), objId: obj.id };
+        sp.userData = { areaSize: w * d, hasZone: Boolean(zi), objId: obj.id, filterVisible: isVisible };
         this.gLabels.add(sp);
         this.labelSprites.push(sp);
       }
@@ -2872,6 +3035,7 @@ export class UnifiedMapEngine {
     this.gOverlays.visible = this.layers.area2d;
     this.gLabels.visible = this.layers.labels;
     this.updateLabelDensity();
+    this.requestRender();
   }
 
   updateLabelDensity() {
@@ -2883,8 +3047,9 @@ export class UnifiedMapEngine {
 
     this.labelSprites.forEach((sp) => {
       if (!this.layers.labels) { sp.visible = false; return; }
-      const { areaSize, hasZone, objId } = sp.userData || {};
+      const { areaSize, hasZone, objId, filterVisible } = sp.userData || {};
       if (objId === this.selectedId) { sp.visible = true; return; }
+      if (filterVisible === false) { sp.visible = false; return; }
       if (isSmall && zoom < 1.35) {
         sp.visible = hasZone ? areaSize >= 18 : areaSize >= 38;
       } else if (is2D && zoom < 0.85) {
@@ -3193,6 +3358,8 @@ export class UnifiedMapEngine {
       this.selectedMeta = null;
       this.transform?.detach();
       this.updateSelectionHighlight();
+      this.updateLabelDensity();
+      this.requestRender();
       this.callbacks.onSelect?.(null);
       return;
     }
@@ -3202,8 +3369,10 @@ export class UnifiedMapEngine {
     const mesh = this.meshById.get(obj.id) || null;
     this.selectedMeta = { tipe: 'object', id: obj.id, ref: obj, zoneInfo: this.getZoneInfoForObj(obj), mesh };
     this.updateSelectionHighlight();
+    this.updateLabelDensity();
     this.attachTransformForSelection();
     if (focus) this.focusObject(obj);
+    this.requestRender();
     this.callbacks.onSelect?.(obj, this.selectedMeta.zoneInfo);
   }
 
@@ -3229,6 +3398,7 @@ export class UnifiedMapEngine {
       const pos = new THREE.Vector3(tx + 12, target.y + 15, tz + 19);
       this.camTransition = { startPos: this.perspCam.position.clone(), endPos: pos, startTgt: this.orbit.target.clone(), endTgt: target, t: 0 };
     }
+    this.requestRender();
   }
 
   selectDecorById(id, focus = false) {
@@ -3778,6 +3948,7 @@ export class UnifiedMapEngine {
       }
     } else if (this.initialized) {
       this.lastFrameTime = performance.now();
+      this.requestRender();
       this.startLoop();
     }
   }
@@ -3792,17 +3963,21 @@ export class UnifiedMapEngine {
     const tick = (now) => {
       if (this.hidden) { this.rafId = 0; return; }
       this.rafId = requestAnimationFrame(tick);
+      if (this.contextLost || !this.renderer || !this.scene || !this.activeCam) return;
+
+      const isKioskMoving = this.kiosk.active && !this.kiosk.paused && now >= this.kiosk.manualPauseUntil && this.kiosk.mode !== 'still';
+      const hasEvacAnim = Boolean(this.evacArrows.length && this.evacuation && this.isLayerAllowedForRole('evakuasi'));
+      const hasElecAnim = Boolean(this.elecDots.length && this.layers.listrik && this.isLayerAllowedForRole('listrik'));
+      const hasTransition = Boolean(this.camTransition || this.orthoTransition);
 
       if (this.isLowSpec) {
-        const isKioskMoving = this.kiosk.active && !this.kiosk.paused && now >= this.kiosk.manualPauseUntil && this.kiosk.mode !== 'still';
-        const isInteracting = (now - this.lastInteractAt) < 450;
-        const isAnimating = Boolean(
-          this.camTransition || this.orthoTransition || isKioskMoving || isInteracting ||
-          (this.badalRings.length > 0 && this.roleMode === 'PUBLIC') ||
-          (this.evacArrows.length && this.evacuation && this.isLayerAllowedForRole('evakuasi')) ||
-          (this.elecDots.length && this.layers.listrik && this.isLayerAllowedForRole('listrik'))
-        );
-        const minGap = isAnimating ? 42 : 120;
+        const isInteracting = (now - this.lastInteractAt) < 420;
+        const isContinuousAnim = Boolean(hasTransition || isKioskMoving || hasEvacAnim || hasElecAnim);
+        // True Render-on-Demand: saat benar-benar diam (idle), JANGAN panggil renderer.render() sama sekali!
+        if (!isContinuousAnim && !isInteracting && !this.needsRender) {
+          return;
+        }
+        const minGap = this.needsRender ? 28 : 42;
         if (now - this.lastRenderAt < minGap) return;
         this.lastRenderAt = now;
       }
@@ -3815,6 +3990,7 @@ export class UnifiedMapEngine {
         const ease = 1 - Math.pow(1 - this.camTransition.t, 3);
         this.perspCam.position.lerpVectors(this.camTransition.startPos, this.camTransition.endPos, ease);
         this.orbit.target.lerpVectors(this.camTransition.startTgt, this.camTransition.endTgt, ease);
+        this.needsRender = true;
         if (this.camTransition.t >= 1) this.camTransition = null;
       }
 
@@ -3829,12 +4005,15 @@ export class UnifiedMapEngine {
         this.orthoCam.zoom = nzom;
         this.orthoCam.updateProjectionMatrix();
         this.updateLabelDensity();
+        this.needsRender = true;
         if (this.orthoTransition.t >= 1) this.orthoTransition = null;
       }
 
-      if (this.badalRings.length) {
+      // Pada perangkat low-spec, ring Badal tetap tampil statis tanpa animasi denyut terus-menerus
+      if (this.badalRings.length && !this.isLowSpec) {
         const sNow = now * 0.0038;
         this.badalRings.forEach((b) => {
+          if (!b.mesh.visible) return;
           const wv = 0.5 + 0.5 * Math.sin(sNow + b.phase);
           const sc = 0.92 + wv * 0.24;
           b.mesh.scale.set(sc, sc, 1);
@@ -3860,7 +4039,7 @@ export class UnifiedMapEngine {
         this.updateLabelDensity();
       }
 
-      if (this.evacArrows.length && this.evacuation && this.isLayerAllowedForRole('evakuasi')) {
+      if (hasEvacAnim) {
         const speed = (now * 0.00018) % 1;
         const p = new THREE.Vector3();
         const lk = new THREE.Vector3();
@@ -3873,22 +4052,25 @@ export class UnifiedMapEngine {
         });
       }
 
-      if (this.elecDots.length && this.layers.listrik && this.isLayerAllowedForRole('listrik')) {
+      if (hasElecAnim) {
         const speed = (now * 0.00028) % 1;
         this.elecDots.forEach(({ dot, curve, offset }) => {
           curve.getPointAt((offset + speed) % 1, dot.position);
         });
       }
 
+      let orbitMoved = false;
       if (this.kiosk.active) {
         this.updateKioskCamera(dt, now);
         if (this.kiosk.paused || now < this.kiosk.manualPauseUntil || this.kiosk.mode === 'still') {
-          this.orbit?.update();
+          orbitMoved = Boolean(this.orbit?.update());
         }
       } else {
-        this.orbit?.update();
+        orbitMoved = Boolean(this.orbit?.update());
       }
       this.renderer.render(this.scene, this.activeCam);
+      this.renderCount++;
+      this.needsRender = orbitMoved;
     };
     this.rafId = requestAnimationFrame(tick);
   }
@@ -3911,6 +4093,7 @@ export class UnifiedMapEngine {
       const pos = new THREE.Vector3(tx + 12, target.y + 14, tz + 18);
       this.camTransition = { startPos: this.perspCam.position.clone(), endPos: pos, startTgt: this.orbit3D.target.clone(), endTgt: target, t: 0 };
     }
+    this.requestRender();
   }
 
   setPresetView(name) {
