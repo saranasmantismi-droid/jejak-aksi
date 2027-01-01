@@ -508,10 +508,9 @@
       const isManager = !isMobile && !pub && (authState.role === 'WAKA_SARANA' || authState.role === 'STAFF');
       const viewMode = isMobile ? (uiState.mobileMapViewMode || '2D') : (uiState.mapViewMode || '2D');
 
-      eng.init(host, {
+      const alreadyMountedSameData = eng.initialized && eng.hostEl === host && eng.rawData === appState.unifiedMap;
+      const initOpts = {
         viewMode,
-        data: appState.unifiedMap,
-        zones: buildUnifiedZonesInfo(isMobile),
         callbacks: {
           onViewModeChange: (m) => {
             if (uiState.activeTab === 'mobile') {
@@ -533,12 +532,36 @@
               return;
             }
             unifiedSelectedObjId = obj ? obj.id : '';
-            renderUnifiedInspector(obj, zi);
             if (isPublicMode()) {
-              if (obj) openPublicInspector();
-              else if (!uiState.selectedLegendStaffId || uiState.selectedLegendStaffId === 'ALL') document.body.classList.remove('pub-insp-open');
-              syncMobileDetailSheet();
-            } else if (obj && window.innerWidth <= 1024) {
+              if (obj) {
+                const z = obj.zoneId ? (appState.zones || []).find(item => String(item.id) === String(obj.zoneId)) : null;
+                const ownerStaff = z ? getEffectiveAssignee(z).staff : null;
+                // Sinkronkan spotlight otomatis jika user mengetuk area milik petugas lain saat filter petugas aktif
+                if (uiState.selectedLegendStaffId && uiState.selectedLegendStaffId !== 'ALL' && ownerStaff && String(ownerStaff.id) !== String(uiState.selectedLegendStaffId)) {
+                  uiState.selectedLegendStaffId = ownerStaff.id;
+                  pubStaffFloorFilter = 0;
+                  refreshPublicMapSpotlightOnly();
+                  showToast(`Beralih ke area ${ownerStaff.name}`);
+                } else {
+                  renderPublicStaffDetailPanel();
+                }
+                renderUnifiedInspector(obj, eng.getZoneInfoForObj(obj) || zi);
+                openPublicInspector();
+              } else {
+                renderUnifiedInspector(null, null);
+                document.body.classList.remove('pub-insp-open');
+                if (window.innerWidth < 768) {
+                  if (uiState.selectedLegendStaffId && uiState.selectedLegendStaffId !== 'ALL') {
+                    setPublicMobileViewState('staff_detail', { resetScroll: true });
+                  } else {
+                    setPublicMobileViewState('staff_list', { resetScroll: true });
+                  }
+                }
+              }
+              return;
+            }
+            renderUnifiedInspector(obj, zi);
+            if (obj && window.innerWidth <= 1024) {
               setUnifiedSidebarTab('inspector');
               toggleUnifiedSidebar(true);
             }
@@ -645,7 +668,12 @@
           onKioskStateChange: (st) => renderKioskOverlay(st),
           onKioskSpotlight: (sig) => onKioskSpotlightSignal(sig)
         }
-      });
+      };
+      if (!alreadyMountedSameData) {
+        initOpts.data = appState.unifiedMap;
+        initOpts.zones = buildUnifiedZonesInfo(isMobile);
+      }
+      eng.init(host, initOpts);
 
       const effectiveRole = pub ? 'PUBLIC' : ((isMobile || isAdminPreviewingPetugas || !isManager) ? 'PETUGAS' : 'MANAGER');
       if (effectiveRole === 'PETUGAS') {
@@ -795,6 +823,16 @@
         const orig = eff.originalStaff;
         const coordObj = st ? (appState.sarpras || []).find(sp => String(sp.id) === String(st.coordinatorId)) : null;
         const tasks = z ? getZoneTaskList(z) : [];
+        const navCtx = getCurrentAreaNavContext(obj);
+        const hasPager = navCtx.total > 1 && navCtx.index >= 0;
+        const prevDis = !hasPager || navCtx.index <= 0 ? 'disabled' : '';
+        const nextDis = !hasPager || navCtx.index >= navCtx.total - 1 ? 'disabled' : '';
+        const pagerBlock = hasPager ? `
+          <div class="pub-nav-pager">
+            <button type="button" class="pub-pager-btn" onclick="stepPublicArea(-1)" ${prevDis}>‹ Prev</button>
+            <span class="pub-pager-count">${navCtx.index + 1} / ${navCtx.total}</span>
+            <button type="button" class="pub-pager-btn" onclick="stepPublicArea(1)" ${nextDis}>Next ›</button>
+          </div>` : '';
         const initOf = (nm) => nm ? nm.replace(/^(Bapak|Ibu)\s+/i, '').slice(0, 2).toUpperCase() : '?';
         const avatarBlock = eff.isBadal && orig
           ? `<div class="pub-avatar-stack">
@@ -804,7 +842,8 @@
             </div>`
           : `<div class="pub-avatar-circle" style="background:${escapeHtml(st?.color || '#64748b')}">${escapeHtml(initOf(st?.name))}</div>`;
         box.innerHTML = `
-          <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;flex-direction:column;gap:11px">
+            ${pagerBlock}
             <div>
               <div style="font-size:16px;font-weight:800;letter-spacing:-0.02em;line-height:1.2;color:var(--ps-text)">${escapeHtml(obj.nama)}</div>
               <div style="font-size:11px;color:var(--ps-text-3);margin-top:2px">${obj.bentuk === 'area_2d' ? 'Area / Hamparan Datar' : 'Bangunan / Ruangan'}</div>
@@ -840,11 +879,11 @@
               ${z?.notes ? `<div class="pub-ro-note" style="margin-top:8px">${escapeHtml(z.notes)}</div>` : ''}
             </div>
 
-            <button type="button" class="pub-ctrl-btn" style="width:100%;justify-content:center;border:1px solid var(--ps-outline);height:34px;background:var(--ps-surface-soft);color:var(--ps-text);font-weight:700" onclick="focusPublicTourToObject('${escapeJsAttr(obj.id)}')">
+            <button type="button" class="pub-ctrl-btn" style="width:100%;justify-content:center;border:1px solid var(--ps-outline);height:36px;background:var(--ps-surface-soft);color:var(--ps-text);font-weight:700" onclick="focusPublicTourToObject('${escapeJsAttr(obj.id)}')">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
               <span>Fokus Tur ke Sini</span>
             </button>
-            <div class="pub-ro-note">Mode publik bersifat <strong>read-only</strong> dan hanya menampilkan pembagian tugas. Untuk perubahan atau koordinasi, hubungi Koordinator Sarpras.</div>
+            <div class="pub-ro-line">Mode publik (read-only) • Perubahan hubungi Koordinator Sarpras.</div>
           </div>`;
         return;
       }
@@ -1235,9 +1274,20 @@
       }
     });
 
-    function focusZoneFromPanel(zoneId) {
+    function focusZoneFromPanel(zoneId, opts = {}) {
       const eng = window.UnifiedMapAPI?.engine;
       if (!eng || !eng.initialized) return;
+      if (isPublicMode()) {
+        const z = (appState.zones || []).find(item => String(item.id) === String(zoneId));
+        if (z && pubActiveFloor !== 0 && Number(z.lantai || 1) !== pubActiveFloor) {
+          setPublicFloor(0);
+        }
+        if (window.innerWidth < 768) {
+          pubFocusFromPanelMode = opts.keepCurrentSheetState ? 'keep' : 'peek';
+        }
+        eng.selectObjectById(zoneId, true);
+        return;
+      }
       eng.selectObjectById(zoneId, true);
       if (window.innerWidth <= 1024) toggleUnifiedSidebar(false);
     }
@@ -1245,6 +1295,12 @@
     function renderSelectedStaffTasksPanel() {
       const panel = document.getElementById('staff-selected-tasks-panel');
       if (!panel) return;
+      if (isPublicMode()) {
+        panel.classList.add('hidden');
+        panel.innerHTML = '';
+        renderPublicStaffDetailPanel();
+        return;
+      }
       const selId = uiState.selectedLegendStaffId;
       if (!selId || selId === 'ALL') {
         panel.classList.add('hidden');
@@ -1255,37 +1311,6 @@
       if (!st) { panel.classList.add('hidden'); return; }
       const todayIso = getTodayISO();
       const zones = (appState.zones || []).filter(z => getEffectiveAssignee(z).staff?.id === st.id);
-      if (isPublicMode()) {
-        const coordObj = (appState.sarpras || []).find(sp => String(sp.id) === String(st.coordinatorId));
-        panel.innerHTML = `
-          <div class="pub-card-soft" style="display:flex;flex-direction:column;gap:8px">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-              <div style="display:flex;align-items:center;gap:8px;min-width:0">
-                <span class="pub-staff-dot" style="background:${escapeHtml(st.color || '#64748b')}"></span>
-                <div style="min-width:0">
-                  <div style="font-size:12.5px;font-weight:700;color:var(--ps-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(st.name)}</div>
-                  <div style="font-size:10px;color:var(--ps-text-3)" class="pub-tabular">${zones.length} area${coordObj ? ` • ${escapeHtml(coordObj.name)}` : ''}</div>
-                </div>
-              </div>
-              <button type="button" class="pub-close-btn" onclick="selectPublicStaff('ALL')" title="Hapus filter">×</button>
-            </div>
-            ${st.roleNote ? `<div style="font-size:10.5px;color:var(--ps-text-2);line-height:1.38">${escapeHtml(st.roleNote)}</div>` : ''}
-            <div style="display:flex;flex-direction:column;gap:5px;max-height:280px;overflow-y:auto">
-              ${zones.length === 0 ? `<div style="padding:10px;text-align:center;font-size:11px;color:var(--ps-text-3)">Belum ada area tugas.</div>` :
-                zones.map(z => `
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:10px;border:1px solid var(--ps-outline);background:var(--ps-glass-strong)">
-                    <div style="min-width:0">
-                      <div style="font-size:11.5px;font-weight:700;color:var(--ps-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(z.name)}</div>
-                      <div style="font-size:10px;color:var(--ps-text-3)" class="pub-tabular">Lt.${z.lantai || 1} • ${escapeHtml(z.frequency || 'Harian')}</div>
-                    </div>
-                    <button type="button" class="pub-ctrl-btn" style="border:1px solid var(--ps-outline);height:26px;font-size:10.5px;padding:0 9px" onclick="focusZoneFromPanel('${escapeJsAttr(z.id)}')">Fokus</button>
-                  </div>`).join('')}
-            </div>
-          </div>`;
-        panel.classList.remove('hidden');
-        syncMobileDetailSheet();
-        return;
-      }
       const doneCnt = zones.filter(z => isZoneCompletedOnDate(z, todayIso)).length;
       const badalCnt = zones.filter(z => getEffectiveAssignee(z).isBadal).length;
       const canEdit = authState.role === 'WAKA_SARANA' || authState.role === 'STAFF';

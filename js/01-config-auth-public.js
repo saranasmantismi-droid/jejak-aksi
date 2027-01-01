@@ -650,10 +650,34 @@
     let pubSunHour = 10;
     let pubExploded = false;
     let pubSheetTab = 'staff';
+    let pubViewState = 'staff_list'; // 'staff_list' | 'staff_detail' | 'area_detail'
+    let pubStaffFloorFilter = 0;
+    let pubSearchDebounceTimer = null;
+    let pubFocusFromPanelMode = ''; // '' | 'peek' | 'keep'
     let pubCmdKItems = [];
     let pubCmdKIndex = 0;
     let pubSearchQuery = '';
     const PUB_THEME_KEY = 'sim_sarpras_pub_theme_v1';
+
+    function updatePublicLowSpecToggleUI() {
+      const btn = document.getElementById('pub-lowspec-toggle');
+      if (!btn) return;
+      const isOn = document.documentElement.classList.contains('low-spec-device');
+      btn.classList.toggle('is-on', isOn);
+      btn.setAttribute('aria-checked', String(isOn));
+    }
+
+    function togglePublicLowSpecMode(force) {
+      const next = typeof force === 'boolean' ? force : !document.documentElement.classList.contains('low-spec-device');
+      document.documentElement.classList.toggle('low-spec-device', next);
+      try { localStorage.setItem('sim_sarpras_low_spec', next ? '1' : '0'); } catch {}
+      updatePublicLowSpecToggleUI();
+      const eng = window.UnifiedMapAPI?.engine;
+      if (eng && eng.initialized && typeof eng.setLowSpec === 'function') {
+        eng.setLowSpec(next);
+      }
+      showToast(next ? 'Mode Ringan aktif (hemat GPU & RAM).' : 'Mode Ringan dimatikan (grafis penuh).');
+    }
 
     function getEffectivePublicTheme() {
       if (pubThemePref === 'dark') return 'dark';
@@ -728,6 +752,7 @@
       const next = typeof force === 'boolean' ? force : !pop.classList.contains('is-open');
       pop.classList.toggle('is-open', next);
       if (btn) btn.setAttribute('aria-expanded', String(next));
+      if (next) updatePublicLowSpecToggleUI();
     }
 
     // Pure-JS QR Code SVG Generator (ISO/IEC 18004 Model 2, Byte Mode, ECC-L, v1–v6, ZERO CDN)
@@ -924,10 +949,10 @@
         if (uiState.selectedLegendStaffId && uiState.selectedLegendStaffId !== 'ALL') {
           uiState.selectedLegendStaffId = 'ALL';
           renderPublicStaffList();
+          renderPublicStaffDetailPanel();
           if (eng && eng.initialized) {
-            eng.updateZonesInfo(buildUnifiedZonesInfo(false));
-            if (typeof eng.refreshFilterHighlightOnly === 'function') eng.refreshFilterHighlightOnly();
-            else eng.rebuildAll?.();
+            if (typeof eng.refreshFilterHighlightOnly === 'function') eng.refreshFilterHighlightOnly(buildUnifiedZonesInfo(false));
+            else eng.updateZonesInfo(buildUnifiedZonesInfo(false));
           }
         }
         if (document.fullscreenElement && document.exitFullscreen) {
@@ -981,11 +1006,10 @@
       renderPublicStaffList();
       const eng = window.UnifiedMapAPI?.engine;
       if (eng && eng.initialized) {
-        eng.updateZonesInfo(buildUnifiedZonesInfo(false));
         if (typeof eng.refreshFilterHighlightOnly === 'function') {
-          eng.refreshFilterHighlightOnly();
+          eng.refreshFilterHighlightOnly(buildUnifiedZonesInfo(false));
         } else {
-          eng.rebuildAll?.();
+          eng.updateZonesInfo(buildUnifiedZonesInfo(false));
         }
       }
     }
@@ -1067,12 +1091,292 @@
       document.getElementById('pub-btn-explode')?.classList.toggle('is-active', pubExploded);
     }
 
+    function getOrderedAreasForStaff(staffId, floorFilter = 0) {
+      if (!staffId || staffId === 'ALL') return [];
+      const q = (pubSearchQuery || document.getElementById('map-search-input')?.value || '').trim().toLowerCase();
+      return (appState.zones || [])
+        .filter(z => {
+          const eff = getEffectiveAssignee(z);
+          if (String(eff.staff?.id) !== String(staffId)) return false;
+          if (floorFilter !== 0 && Number(z.lantai || 1) !== Number(floorFilter)) return false;
+          if (q && !String(z.name || '').toLowerCase().includes(q) && !String(eff.staff?.name || '').toLowerCase().includes(q)) return false;
+          return true;
+        })
+        .sort((a, b) => (Number(a.lantai || 1) - Number(b.lantai || 1)) || String(a.name || '').localeCompare(String(b.name || ''), 'id'));
+    }
+
+    function getCurrentAreaNavContext(obj) {
+      if (!obj) return { staff: null, areas: [], index: -1, total: 0 };
+      const z = obj.zoneId ? (appState.zones || []).find(item => String(item.id) === String(obj.zoneId)) : null;
+      const eff = z ? getEffectiveAssignee(z) : { staff: null };
+      const ownerId = (uiState.selectedLegendStaffId && uiState.selectedLegendStaffId !== 'ALL')
+        ? uiState.selectedLegendStaffId
+        : (eff.staff?.id || '');
+      const staff = ownerId ? getStaffById(ownerId) : (eff.staff || null);
+      if (!staff) return { staff: null, areas: [], index: -1, total: 0 };
+      const areas = getOrderedAreasForStaff(staff.id, 0);
+      const targetId = String(z?.id || obj.zoneId || obj.id);
+      const index = areas.findIndex(item => String(item.id) === targetId);
+      return { staff, areas, index, total: areas.length };
+    }
+
+    function stepPublicArea(delta) {
+      if (!isPublicMode()) return;
+      const eng = window.UnifiedMapAPI?.engine;
+      const curObj = eng?.selectedMeta?.ref || (appState.unifiedMap?.objects || []).find(o => o && String(o.id) === String(unifiedSelectedObjId));
+      const ctx = getCurrentAreaNavContext(curObj);
+      if (!ctx.areas.length || ctx.index < 0) return;
+      const nextIdx = ctx.index + Number(delta || 0);
+      if (nextIdx < 0 || nextIdx >= ctx.areas.length) return;
+      const nextZone = ctx.areas[nextIdx];
+      if (!nextZone) return;
+      if (pubActiveFloor !== 0 && Number(nextZone.lantai || 1) !== pubActiveFloor) {
+        setPublicFloor(0);
+      }
+      focusZoneFromPanel(nextZone.id, { keepCurrentSheetState: true });
+    }
+
+    function refreshPublicLegendBarOnly() {
+      const legend = document.getElementById('staff-legend-bar');
+      if (!legend || !isPublicMode()) return;
+      const legendStaff = appState.staff || [];
+      const legendZones = appState.zones || [];
+      legend.innerHTML = `<button type="button" onclick="selectPublicStaff('ALL')" class="shrink-0 ${uiState.selectedLegendStaffId === 'ALL' ? 'pub-leg-active' : ''}">Semua <span class="pub-tabular">(${legendZones.length})</span></button>` +
+        legendStaff.map(st => {
+          const cnt = legendZones.filter(z => String(getEffectiveAssignee(z).staff?.id) === String(st.id)).length;
+          const active = String(uiState.selectedLegendStaffId) === String(st.id);
+          const shortName = st.name.replace('Bapak ', '').replace('Ibu ', '');
+          return `<button type="button" onclick="selectPublicStaff('${escapeJsAttr(st.id)}')" title="${escapeHtml(st.name)} (${cnt} area)" class="inline-flex items-center gap-1.5 shrink-0 ${active ? 'pub-leg-active' : ''}"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${escapeHtml(st.color)}"></span><span>${escapeHtml(shortName)}</span><span class="text-[10px] opacity-65 pub-tabular">${cnt}</span></button>`;
+        }).join('');
+    }
+
+    function refreshPublicMapSpotlightOnly() {
+      if (!isPublicMode()) return;
+      refreshPublicLegendBarOnly();
+      renderPublicStaffList();
+      renderPublicStaffDetailPanel();
+      const eng = window.UnifiedMapAPI?.engine;
+      if (eng && eng.initialized) {
+        if (typeof eng.refreshFilterHighlightOnly === 'function') {
+          eng.refreshFilterHighlightOnly(buildUnifiedZonesInfo(false));
+        } else {
+          eng.updateZonesInfo(buildUnifiedZonesInfo(false));
+        }
+      } else {
+        renderMap();
+      }
+    }
+
+    function setPublicStaffFloorFilter(fl) {
+      pubStaffFloorFilter = Number(fl || 0);
+      renderPublicStaffDetailPanel(true);
+    }
+
+    function goBackToPublicStaffList() {
+      if (!isPublicMode()) return;
+      selectPublicStaff('ALL');
+      if (window.innerWidth < 768) {
+        setPublicMobileViewState('staff_list', { sheetState: 'half', resetScroll: true });
+      }
+    }
+
+    function goBackFromPublicAreaDetail() {
+      if (!isPublicMode()) return;
+      const eng = window.UnifiedMapAPI?.engine;
+      const curObj = eng?.selectedMeta?.ref || (appState.unifiedMap?.objects || []).find(o => o && String(o.id) === String(unifiedSelectedObjId));
+      const ctx = getCurrentAreaNavContext(curObj);
+      if (ctx.staff) {
+        if (String(uiState.selectedLegendStaffId) !== String(ctx.staff.id)) {
+          uiState.selectedLegendStaffId = ctx.staff.id;
+          refreshPublicMapSpotlightOnly();
+        }
+        document.body.classList.remove('pub-insp-open');
+        if (window.innerWidth < 768) {
+          renderPublicStaffDetailPanel(true);
+          setPublicMobileViewState('staff_detail', { sheetState: 'half', resetScroll: true });
+        }
+      } else {
+        goBackToPublicStaffList();
+      }
+    }
+
+    function renderPublicStaffDetailPanel(resetScroll = false) {
+      const lpList = document.getElementById('pub-lp-view-list');
+      const lpStaff = document.getElementById('pub-lp-view-staff');
+      const mobStaff = document.getElementById('pub-ms-state-staff-detail');
+      const selId = uiState.selectedLegendStaffId;
+      if (!selId || selId === 'ALL') {
+        if (lpList) lpList.style.display = 'flex';
+        if (lpStaff) { lpStaff.style.display = 'none'; lpStaff.innerHTML = ''; }
+        if (mobStaff) mobStaff.innerHTML = '';
+        return;
+      }
+      const st = getStaffById(selId);
+      if (!st) {
+        if (lpList) lpList.style.display = 'flex';
+        if (lpStaff) lpStaff.style.display = 'none';
+        return;
+      }
+      const coordObj = (appState.sarpras || []).find(sp => String(sp.id) === String(st.coordinatorId));
+      const allMyZones = getOrderedAreasForStaff(st.id, 0);
+      const filteredZones = getOrderedAreasForStaff(st.id, pubStaffFloorFilter);
+      const floorsHtml = [0, 1, 2, 3].map(f => {
+        const lbl = f === 0 ? `Semua (${allMyZones.length})` : `Lt.${f}`;
+        const active = pubStaffFloorFilter === f;
+        return `<button type="button" onclick="setPublicStaffFloorFilter(${f})" class="${active ? 'is-active' : ''}">${lbl}</button>`;
+      }).join('');
+
+      const listHtml = filteredZones.length === 0
+        ? `<div style="padding:18px;text-align:center;font-size:11.5px;color:var(--ps-text-3)">Tidak ada area di lantai ini.</div>`
+        : filteredZones.map(z => {
+            const eff = getEffectiveAssignee(z);
+            const isActive = String(unifiedSelectedObjId) === String(z.id) || (window.UnifiedMapAPI?.engine?.selectedMeta?.ref?.zoneId && String(window.UnifiedMapAPI.engine.selectedMeta.ref.zoneId) === String(z.id));
+            return `
+              <div class="pub-area-item ${isActive ? 'is-active' : ''}">
+                <div class="pub-area-item-info" onclick="focusZoneFromPanel('${escapeJsAttr(z.id)}')">
+                  <div class="pub-area-item-name">${escapeHtml(z.name)}</div>
+                  <div class="pub-area-item-meta">Lt.${z.lantai || 1} • ${escapeHtml(z.frequency || 'Harian')}${eff.isBadal ? ' • Badal' : ''}</div>
+                </div>
+                <button type="button" class="pub-focus-btn" onclick="focusZoneFromPanel('${escapeJsAttr(z.id)}')">Fokus</button>
+              </div>`;
+          }).join('');
+
+      const desktopMarkup = `
+        <div class="pub-drill-head">
+          <button type="button" class="pub-back-btn" onclick="goBackToPublicStaffList()">← Semua Petugas</button>
+          <div class="pub-drill-staff-row">
+            <span class="pub-staff-dot" style="background:${escapeHtml(st.color || '#64748b')}"></span>
+            <div style="min-width:0">
+              <div class="pub-staff-name" style="font-size:13px;font-weight:800">${escapeHtml(st.name)}</div>
+              <div class="pub-staff-meta pub-tabular">${allMyZones.length} area${coordObj ? ` • ${escapeHtml(coordObj.name)}` : ''}</div>
+            </div>
+          </div>
+          ${st.roleNote ? `<div class="pub-drill-role-note">${escapeHtml(st.roleNote)}</div>` : ''}
+          <div class="pub-seg" style="margin-top:2px">${floorsHtml}</div>
+        </div>
+        <div id="pub-lp-staff-scroll" class="pub-lp-scroll">${listHtml}</div>`;
+
+      const mobileMarkup = `
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="pub-card-soft" style="display:flex;flex-direction:column;gap:6px">
+            <div class="pub-drill-staff-row">
+              <span class="pub-staff-dot" style="background:${escapeHtml(st.color || '#64748b')}"></span>
+              <div style="min-width:0">
+                <div class="pub-staff-name" style="font-size:13px;font-weight:800">${escapeHtml(st.name)}</div>
+                <div class="pub-staff-meta pub-tabular">${allMyZones.length} area penugasan${coordObj ? ` • ${escapeHtml(coordObj.name)}` : ''}</div>
+              </div>
+            </div>
+            ${st.roleNote ? `<div class="pub-drill-role-note">${escapeHtml(st.roleNote)}</div>` : ''}
+          </div>
+          <div class="pub-seg" style="margin-top:0">${floorsHtml}</div>
+          <div style="display:flex;flex-direction:column;gap:6px">${listHtml}</div>
+        </div>`;
+
+      if (lpList) lpList.style.display = 'none';
+      if (lpStaff) {
+        lpStaff.innerHTML = desktopMarkup;
+        lpStaff.style.display = 'flex';
+        if (resetScroll) {
+          const sc = document.getElementById('pub-lp-staff-scroll');
+          if (sc) sc.scrollTop = 0;
+        }
+      }
+      if (mobStaff) mobStaff.innerHTML = mobileMarkup;
+    }
+
+    function updatePublicMobileSheetHeaderAndStrip() {
+      const sheet = document.getElementById('pub-mobile-sheet');
+      const hdr = document.getElementById('pub-ms-header');
+      const hdrLeft = document.getElementById('pub-ms-header-left');
+      const strip = document.getElementById('pub-ms-mini-strip');
+      if (!sheet || !hdr || !hdrLeft || !strip) return;
+
+      const curState = sheet.dataset.state || 'peek';
+      const eng = window.UnifiedMapAPI?.engine;
+      const curObj = eng?.selectedMeta?.ref || (appState.unifiedMap?.objects || []).find(o => o && String(o.id) === String(unifiedSelectedObjId));
+      const ctx = getCurrentAreaNavContext(curObj);
+
+      // Tampilkan mini strip navigasi di mode peek saat 1 area sedang difokuskan
+      const showMiniStrip = pubViewState === 'area_detail' && curState === 'peek' && Boolean(curObj);
+      if (showMiniStrip) {
+        const hasNav = ctx.total > 1 && ctx.index >= 0;
+        const prevDis = !hasNav || ctx.index <= 0 ? 'disabled' : '';
+        const nextDis = !hasNav || ctx.index >= ctx.total - 1 ? 'disabled' : '';
+        const subParts = [];
+        if (ctx.total > 0 && ctx.index >= 0) subParts.push(`${ctx.index + 1}/${ctx.total}`);
+        if (ctx.staff?.name) subParts.push(ctx.staff.name);
+        strip.innerHTML = `
+          <div class="pub-mini-strip-info" onclick="setPublicSheetState('half')">
+            <div class="pub-mini-strip-name">${escapeHtml(curObj.nama)}</div>
+            <div class="pub-mini-strip-sub">${escapeHtml(subParts.join(' • ') || `Lt.${curObj.lantai || 1}`)}</div>
+          </div>
+          <div class="pub-mini-strip-actions">
+            ${hasNav ? `<button type="button" class="pub-pager-btn" style="padding:0 8px" onclick="stepPublicArea(-1)" ${prevDis} aria-label="Area sebelumnya">‹</button>
+            <button type="button" class="pub-pager-btn" style="padding:0 8px" onclick="stepPublicArea(1)" ${nextDis} aria-label="Area berikutnya">›</button>` : ''}
+            <button type="button" class="pub-focus-btn" onclick="setPublicSheetState('half')">Detail</button>
+          </div>`;
+        strip.style.display = 'flex';
+        hdr.style.display = 'none';
+        return;
+      }
+
+      strip.style.display = 'none';
+      hdr.style.display = 'flex';
+
+      if (pubViewState === 'staff_detail') {
+        const st = getStaffById(uiState.selectedLegendStaffId);
+        hdrLeft.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;min-width:0">
+            <button type="button" class="pub-back-btn" onclick="goBackToPublicStaffList()">← Semua Petugas</button>
+            ${st ? `<span class="pub-ms-hdr-sub" style="font-weight:700;color:var(--ps-text)">${escapeHtml(st.name)}</span>` : ''}
+          </div>`;
+      } else if (pubViewState === 'area_detail') {
+        const backLbl = ctx.staff ? `← Area ${ctx.staff.name}` : '← Semua Petugas';
+        hdrLeft.innerHTML = `<button type="button" class="pub-back-btn" onclick="goBackFromPublicAreaDetail()">${escapeHtml(backLbl)}</button>`;
+      } else {
+        const totalZ = (appState.zones || []).length;
+        const totalS = (appState.staff || []).length;
+        hdrLeft.innerHTML = `
+          <div class="pub-ms-hdr-title">Pembagian Tugas</div>
+          <div class="pub-ms-hdr-sub pub-tabular">Total: ${totalZ} Area • ${totalS} Petugas</div>`;
+      }
+    }
+
+    function setPublicMobileViewState(viewState, opts = {}) {
+      const next = ['staff_list', 'staff_detail', 'area_detail'].includes(viewState) ? viewState : 'staff_list';
+      pubViewState = next;
+      const sheet = document.getElementById('pub-mobile-sheet');
+      if (sheet) sheet.dataset.view = next;
+      const elList = document.getElementById('pub-ms-state-staff-list');
+      const elStaff = document.getElementById('pub-ms-state-staff-detail');
+      const elArea = document.getElementById('pub-ms-state-area-detail');
+      if (elList) elList.style.display = next === 'staff_list' ? 'block' : 'none';
+      if (elStaff) elStaff.style.display = next === 'staff_detail' ? 'block' : 'none';
+      if (elArea) elArea.style.display = next === 'area_detail' ? 'block' : 'none';
+      if (opts.sheetState) setPublicSheetState(opts.sheetState);
+      else updatePublicMobileSheetHeaderAndStrip();
+      if (opts.resetScroll !== false) {
+        const body = document.getElementById('pub-ms-body');
+        if (body) body.scrollTop = 0;
+      }
+    }
+
     function openPublicInspector() {
       if (!isPublicMode()) return;
       document.body.classList.add('pub-insp-open');
+      const sbScroll = document.querySelector('#umap-sidebar > .flex-1');
+      if (sbScroll) sbScroll.scrollTop = 0;
       if (window.innerWidth < 768) {
-        setPublicSheetTab('detail');
-        setPublicSheetState('half');
+        syncMobileDetailSheet();
+        const mode = pubFocusFromPanelMode;
+        pubFocusFromPanelMode = '';
+        if (mode === 'peek') {
+          setPublicMobileViewState('area_detail', { sheetState: 'peek', resetScroll: true });
+        } else if (mode === 'keep') {
+          setPublicMobileViewState('area_detail', { resetScroll: true });
+        } else {
+          setPublicMobileViewState('area_detail', { sheetState: 'half', resetScroll: true });
+        }
       }
     }
 
@@ -1083,18 +1387,22 @@
         window.UnifiedMapAPI.engine.selectObjectById('');
       }
       if (uiState.selectedLegendStaffId && uiState.selectedLegendStaffId !== 'ALL') {
-        uiState.selectedLegendStaffId = 'ALL';
-        renderPublicStaffList();
-        renderMap();
-        window.UnifiedMapAPI?.engine?.rebuildAll?.();
+        renderPublicStaffDetailPanel();
+        if (window.innerWidth < 768) {
+          setPublicMobileViewState('staff_detail', { sheetState: 'half', resetScroll: true });
+        }
+      } else {
+        if (window.innerWidth < 768) {
+          setPublicMobileViewState('staff_list', { sheetState: 'peek', resetScroll: true });
+        }
       }
-      if (window.innerWidth < 768) setPublicSheetState('peek');
     }
 
     function setPublicSheetState(state) {
       const el = document.getElementById('pub-mobile-sheet');
       if (!el) return;
       el.dataset.state = ['peek', 'half', 'full'].includes(state) ? state : 'peek';
+      updatePublicMobileSheetHeaderAndStrip();
     }
 
     function cyclePublicSheetState() {
@@ -1106,22 +1414,24 @@
 
     function setPublicSheetTab(tab) {
       pubSheetTab = tab === 'detail' ? 'detail' : 'staff';
-      document.getElementById('pub-ms-tab-staff')?.classList.toggle('is-active', pubSheetTab === 'staff');
-      document.getElementById('pub-ms-tab-detail')?.classList.toggle('is-active', pubSheetTab === 'detail');
-      const sw = document.getElementById('pub-ms-staff-wrap');
-      const dw = document.getElementById('pub-ms-detail-wrap');
-      if (sw) sw.style.display = pubSheetTab === 'staff' ? 'block' : 'none';
-      if (dw) dw.style.display = pubSheetTab === 'detail' ? 'block' : 'none';
-      if (pubSheetTab === 'detail') syncMobileDetailSheet();
+      if (pubSheetTab === 'detail') {
+        if (unifiedSelectedObjId) setPublicMobileViewState('area_detail', { resetScroll: true });
+        else if (uiState.selectedLegendStaffId && uiState.selectedLegendStaffId !== 'ALL') setPublicMobileViewState('staff_detail', { resetScroll: true });
+        else setPublicMobileViewState('staff_list', { resetScroll: true });
+      } else {
+        setPublicMobileViewState('staff_list', { resetScroll: true });
+      }
     }
 
     function syncMobileDetailSheet() {
-      const dw = document.getElementById('pub-ms-detail-wrap');
-      if (!dw || !isPublicMode()) return;
+      const areaWrap = document.getElementById('pub-ms-state-area-detail');
+      if (!areaWrap || !isPublicMode()) return;
+      // STRICT SINGLE-CONTEXT: hanya detail 1 area dari #umap-inspector-content, JANGAN pernah digabung daftar petugas!
       const insp = document.getElementById('umap-inspector-content')?.innerHTML || '';
-      const staffP = document.getElementById('staff-selected-tasks-panel');
-      const staffHtml = (staffP && !staffP.classList.contains('hidden')) ? '<div style="margin-top:10px">' + staffP.innerHTML + '</div>' : '';
-      dw.innerHTML = insp + staffHtml;
+      areaWrap.innerHTML = insp;
+      const body = document.getElementById('pub-ms-body');
+      if (body) body.scrollTop = 0;
+      updatePublicMobileSheetHeaderAndStrip();
     }
 
     function initPublicSheetDrag() {
@@ -1129,15 +1439,65 @@
       const sheet = document.getElementById('pub-mobile-sheet');
       if (!handle || !sheet || handle.dataset.bound) return;
       handle.dataset.bound = '1';
+      let dragging = false;
       let startY = 0;
-      handle.addEventListener('pointerdown', (e) => { startY = e.clientY; handle.setPointerCapture(e.pointerId); });
-      handle.addEventListener('pointerup', (e) => {
-        const dy = e.clientY - startY;
+      let startOffset = 0;
+      let lastDy = 0;
+
+      const getStateOffsets = () => {
+        const h = sheet.offsetHeight || Math.round(window.innerHeight * 0.88);
+        return {
+          full: 0,
+          half: Math.round(h * 0.44),
+          peek: Math.max(0, h - 82)
+        };
+      };
+
+      handle.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        startY = e.clientY;
+        lastDy = 0;
+        const offs = getStateOffsets();
+        startOffset = offs[sheet.dataset.state || 'peek'] ?? offs.peek;
+        sheet.classList.add('pub-sheet-dragging');
+        try { handle.setPointerCapture(e.pointerId); } catch {}
+      });
+
+      handle.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const offs = getStateOffsets();
+        lastDy = e.clientY - startY;
+        const nextY = Math.max(0, Math.min(offs.peek, startOffset + lastDy));
+        sheet.style.transform = `translateY(${nextY}px)`;
+      });
+
+      const endDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        sheet.classList.remove('pub-sheet-dragging');
+        sheet.style.transform = '';
+        const dy = e && typeof e.clientY === 'number' ? (e.clientY - startY) : lastDy;
         const cur = sheet.dataset.state || 'peek';
+        if (Math.abs(dy) < 12) {
+          cyclePublicSheetState();
+          return;
+        }
         if (dy < -36) setPublicSheetState(cur === 'peek' ? 'half' : 'full');
         else if (dy > 36) setPublicSheetState(cur === 'full' ? 'half' : 'peek');
-        else cyclePublicSheetState();
-      });
+        else {
+          const offs = getStateOffsets();
+          const finalY = startOffset + dy;
+          const dists = [
+            { s: 'full', d: Math.abs(finalY - offs.full) },
+            { s: 'half', d: Math.abs(finalY - offs.half) },
+            { s: 'peek', d: Math.abs(finalY - offs.peek) }
+          ].sort((a, b) => a.d - b.d);
+          setPublicSheetState(dists[0].s);
+        }
+      };
+
+      handle.addEventListener('pointerup', endDrag);
+      handle.addEventListener('pointercancel', endDrag);
     }
 
     function mountPublicLegendInStage(toPublic) {
@@ -1169,8 +1529,11 @@
       const m = document.getElementById('map-search-input');
       if (m && m.value !== pubSearchQuery) m.value = pubSearchQuery;
       renderPublicStaffList();
-      renderMap();
-      window.UnifiedMapAPI?.engine?.rebuildAll?.();
+      renderPublicStaffDetailPanel();
+      clearTimeout(pubSearchDebounceTimer);
+      pubSearchDebounceTimer = setTimeout(() => {
+        refreshPublicMapSpotlightOnly();
+      }, 180);
     }
 
     function setPublicFloor(fl) {
@@ -1256,19 +1619,41 @@
     }
 
     function selectPublicStaff(staffId) {
-      uiState.selectedLegendStaffId = staffId || 'ALL';
-      renderPublicStaffList();
-      renderMap();
-      // Efek Spotlight nyata di 3D (redupkan bangunan petugas lain ke ~30%)
-      window.UnifiedMapAPI?.engine?.rebuildAll?.();
-      if (staffId && staffId !== 'ALL') {
-        openPublicInspector();
-      } else if (!window.UnifiedMapAPI?.engine?.selectedId) {
+      const nextId = staffId || 'ALL';
+      uiState.selectedLegendStaffId = nextId;
+      pubStaffFloorFilter = 0;
+      const eng = window.UnifiedMapAPI?.engine;
+
+      if (nextId !== 'ALL') {
+        // Jika area terpilih sebelumnya milik petugas lain, bersihkan agar tidak ada 2 petugas berbeda tampil bersamaan
+        const curObj = eng?.selectedMeta?.ref;
+        const curZone = curObj?.zoneId ? (appState.zones || []).find(z => String(z.id) === String(curObj.zoneId)) : null;
+        const curOwnerId = curZone ? getEffectiveAssignee(curZone).staff?.id : '';
+        if (curObj && String(curOwnerId) !== String(nextId)) {
+          unifiedSelectedObjId = '';
+          eng.selectedId = '';
+          eng.selectedMeta = null;
+          eng.updateSelectionHighlight?.();
+          document.body.classList.remove('pub-insp-open');
+        }
+        refreshPublicMapSpotlightOnly();
+        renderPublicStaffDetailPanel(true);
+        if (window.innerWidth < 768) {
+          setPublicMobileViewState('staff_detail', { sheetState: 'half', resetScroll: true });
+        }
+      } else {
         document.body.classList.remove('pub-insp-open');
-      }
-      if (window.innerWidth < 768 && staffId && staffId !== 'ALL') {
-        setPublicSheetTab('detail');
-        setPublicSheetState('half');
+        if (eng && eng.selectedId) {
+          unifiedSelectedObjId = '';
+          eng.selectedId = '';
+          eng.selectedMeta = null;
+          eng.updateSelectionHighlight?.();
+        }
+        refreshPublicMapSpotlightOnly();
+        if (window.innerWidth < 768) {
+          const curSheet = document.getElementById('pub-mobile-sheet')?.dataset.state || 'peek';
+          setPublicMobileViewState('staff_list', { sheetState: curSheet === 'peek' ? 'peek' : 'half', resetScroll: true });
+        }
       }
     }
 
@@ -1397,6 +1782,8 @@
       document.body.classList.remove('admin-mobile-active', 'is-petugas-role', 'admin-map-is-fs', 'admin-pub-preview-active');
       loadPublicMapCacheIfNewer();
       pubActiveFloor = 0;
+      pubStaffFloorFilter = 0;
+      pubViewState = 'staff_list';
       pubExploded = false;
       pubSearchQuery = '';
       uiState.selectedLegendStaffId = 'ALL';
@@ -1425,6 +1812,7 @@
       updatePublicHeaderLogo();
       renderPublicFloorPills();
       updatePublicModeButtons();
+      updatePublicLowSpecToggleUI();
       applyPublicTheme();
       initPublicSheetDrag();
       ['mobile', 'gallery', 'recap', 'assets', 'toilet'].forEach(t => {
@@ -1435,6 +1823,8 @@
       uiState.mapColorMode = 'STAFF';
       uiState.editMapMode = false;
       renderPublicStaffList();
+      renderPublicStaffDetailPanel();
+      setPublicMobileViewState('staff_list', { sheetState: 'peek', resetScroll: true });
       setUnifiedSidebarTab('inspector');
       renderMap();
       setTimeout(() => window.UnifiedMapAPI?.engine?.resize(), 180);
