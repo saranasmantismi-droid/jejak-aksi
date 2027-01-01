@@ -3555,6 +3555,21 @@ class UnifiedMapEngine {
     return dataUrl;
   }
 
+  setHidden(flag) {
+    const next = Boolean(flag);
+    if (this.hidden === next) return;
+    this.hidden = next;
+    if (this.hidden) {
+      if (this.rafId) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+      }
+    } else if (this.initialized) {
+      this.lastFrameTime = performance.now();
+      this.startLoop();
+    }
+  }
+
   // =============================================================================
   // 8. RENDER LOOP & CLEANUP
   // =============================================================================
